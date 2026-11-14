@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import Qt, QPoint
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
 from core.worldmap.engine import SolveCancelled
 from core.worldmap.model import WorldMap
@@ -135,6 +135,84 @@ def test_custom_or_incomplete_record_never_silently_uses_militia_camps(page, app
     assert '缺少完整' in page.status.text() and not seen.called
     page.open_seed('ABCDEFGHIJ', origin='scenario.militia', combat=2, economic=2, budget=2, dlc_mask=0)
     assert 'DLC 或 MOD' in page.status.text() and not seen.called
+
+
+@pytest.fixture
+def empty_preview(app):
+    from unittest.mock import Mock
+    solver = Mock(side_effect=ValueError('isolated solver completed'))
+    preview = WorldMapPage(Settings(), solver=SimpleNamespace(solve=solver))
+    yield preview, solver
+    preview.shutdown(); preview.close(); app.processEvents()
+
+
+@pytest.mark.parametrize('overrides, warning', [
+    ({'dlc_mask': 0}, 'DLC 或 MOD'),
+    ({'mods': ['custom_mod']}, 'DLC 或 MOD'),
+    ({'origin': 'scenario.afeix_expedition'}, '自制起源'),
+    ({'origin': ''}, '缺少完整'),
+    ({'combat_difficulty': None}, '缺少完整'),
+])
+def test_first_library_preview_keeps_rejected_record_warning(empty_preview, app, overrides, warning):
+    from ui.seedgen_page import SeedGenPage
+    preview, solver = empty_preview
+    result = SimpleNamespace(seed='ABCDEFGHIJ', origin='scenario.deserters', combat_difficulty=0,
+        economic_difficulty=1, budget_difficulty=2, dlc_mask=342, mods=[])
+    for key, value in overrides.items(): setattr(result, key, value)
+    sections = QTabWidget()
+    sections.addTab(QWidget(), 'search'); sections.addTab(QWidget(), 'library'); sections.addTab(preview, 'map')
+    sections.setCurrentIndex(1)
+    page = SimpleNamespace(map_preview=preview, sections=sections, run_panel=QWidget(), orch=None,
+        _selected_result=lambda: result)
+    sections.currentChanged.connect(lambda index: SeedGenPage._workspace_changed(page, index))
+    try:
+        SeedGenPage._open_selected_map(page)
+        app.processEvents()
+        assert sections.currentIndex() == 2 and preview.world is None
+        assert preview._job is None and not solver.called
+        assert warning in preview.status.text()
+        message = preview.status.text()
+        sections.setCurrentIndex(1); sections.setCurrentIndex(2); app.processEvents()
+        assert not solver.called and preview.status.text() == message
+    finally:
+        preview.shutdown(); sections.close(); page.run_panel.close()
+
+
+@pytest.mark.parametrize('action', ['first_activation', 'manual_after_rejection', 'valid_record_after_rejection'])
+def test_empty_preview_still_solves_on_first_visit_or_explicit_recovery(empty_preview, app, action):
+    preview, solver = empty_preview
+    if action != 'first_activation':
+        preview.open_seed('ABCDEFGHIJ', origin='scenario.custom')
+        preview.activate()
+        assert not solver.called and preview._job is None
+    if action == 'valid_record_after_rejection':
+        preview.open_seed('ABCDEFGHIJ', origin='scenario.deserters', combat=0, economic=1, budget=2)
+        expected = dict(origin='scenario.deserters', combat=0, economic=1, budget=2)
+    else:
+        if action == 'first_activation': preview.activate()
+        else: preview.solve_button.click()
+        expected = dict(origin='scenario.militia', combat=2, economic=2, budget=2)
+    wait(app, lambda: preview._job is None)
+    assert solver.call_count == 1
+    assert {key: solver.call_args.kwargs[key] for key in expected} == expected
+    assert preview.status.text() == 'isolated solver completed'
+
+
+def test_rejected_record_warning_survives_cancelling_inflight_preview(empty_preview, app):
+    preview, solver = empty_preview
+    def interrupted(seed, *, cancelled, **kwargs):
+        deadline = time.monotonic()+3
+        while not cancelled.is_set() and time.monotonic() < deadline:
+            time.sleep(.01)
+        raise SolveCancelled()
+    solver.side_effect = interrupted
+    preview.activate()
+    preview.open_seed('ABCDEFGHIJ', origin='scenario.custom')
+    message = preview.status.text()
+    wait(app, lambda: preview._job is None)
+    preview.activate(); app.processEvents()
+    assert '自制起源' in message and preview.status.text() == message
+    assert solver.call_count == 1 and preview.world is None
 
 
 def test_map_font_is_larger_adjustable_and_persistent(page, app):

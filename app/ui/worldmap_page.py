@@ -320,6 +320,7 @@ class WorldMapPage(QWidget):
         self.world: WorldMap | None = None
         self.planner = None
         self._job = None
+        self._auto_solve_blocked = False
         self._route_job = None
         self.stops = []
         self.route: Route | None = None
@@ -501,12 +502,13 @@ class WorldMapPage(QWidget):
         QApplication.instance().aboutToQuit.connect(self.shutdown)
 
     def activate(self):
-        if self.world is None and self._job is None:
+        if self.world is None and self._job is None and not self._auto_solve_blocked:
             self.solve()
 
     def solve(self):
         if self._job is not None:
             return
+        self._auto_solve_blocked = False
         code = self.seed.text()
         options = self._campaign_options()
         job = self._job = MapJob(lambda stop: self.solver.solve(code, include_camps=True, cancelled=stop, **options), self)
@@ -515,7 +517,7 @@ class WorldMapPage(QWidget):
         self.status.setText('正在独立解算地图、营地与红装…')
         job.done.connect(lambda value: self._accept_map(value) if not job.stop.is_set() else None)
         job.failed.connect(self._solve_error)
-        job.cancelled.connect(lambda: self.status.setText('已取消解算，当前地图已保留。'))
+        job.cancelled.connect(lambda: self._solve_error('已取消解算，当前地图已保留。'))
         job.finished.connect(lambda: self._job_finished(job)); job.start()
 
     def _job_finished(self, job):
@@ -550,6 +552,9 @@ class WorldMapPage(QWidget):
     def open_seed(self, seed, *, origin=None, combat=None, economic=None, budget=None, dlc_mask=342, mods=()):
         self.seed.setText(seed)
         if dlc_mask != 342 or mods:
+            # Selecting a library record also activates this tab. A rejected
+            # record must not trigger a first-visit solve with unrelated settings.
+            self._auto_solve_blocked = True
             self._pending_seed = None
             self.status.setText('此档案的 DLC 或 MOD 环境不属于原版全 DLC 独立配置；当前预览无法复现其营地红装。')
             if self._job is not None: self.cancel()
@@ -557,6 +562,7 @@ class WorldMapPage(QWidget):
         if origin is not None:
             if origin not in OFFICIAL_ORIGINS or any(type(v) is not int or v not in (0, 1, 2)
                                                     for v in (combat, economic, budget)):
+                self._auto_solve_blocked = True
                 self.status.setText('此档案缺少完整官方开局配置，或使用了自制起源。请先选择对应的官方起源和难度，再解算。')
                 self._pending_seed = None
                 if self._job is not None: self.cancel()
@@ -564,6 +570,7 @@ class WorldMapPage(QWidget):
             for combo, value in ((self.origin_combo, origin), (self.combat_combo, combat),
                                  (self.economic_combo, economic), (self.budget_combo, budget)):
                 combo.setCurrentIndex(combo.findData(value))
+        self._auto_solve_blocked = False
         if self._job is not None:
             self._pending_seed = seed; self.cancel()
         elif (self.world is None or self.world.seed != seed or self.world.campaign is None
@@ -571,7 +578,8 @@ class WorldMapPage(QWidget):
             self.solve()
 
     def _solve_error(self, message):
-        self.status.setText(message)
+        if not self._auto_solve_blocked:
+            self.status.setText(message)
 
     def cancel(self):
         if self._job is not None:
