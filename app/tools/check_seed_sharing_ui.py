@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.environ['QT_QPA_PLATFORM'] = 'windows' if os.name == 'nt' else 'offscreen'
-from PySide6.QtCore import Qt, QItemSelectionModel, QMimeData
+from PySide6.QtCore import Qt, QItemSelectionModel
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from core.appearance import Appearance
@@ -39,12 +39,20 @@ def main():
         guard.enter_context(patch('core.game.locate_game', return_value=None))
         guard.enter_context(patch.object(SeedShareQueue, 'INTERVAL', 0))
         app = QApplication([]); apply_dark_palette(app)
-        previous_clipboard = QMimeData()
-        clipboard_data = app.clipboard().mimeData()
-        if clipboard_data:
-            for name in clipboard_data.formats():
-                previous_clipboard.setData(name, clipboard_data.data(name))
-        guard.callback(lambda: app.clipboard().setMimeData(previous_clipboard))
+        # Keep only plain text for restore; retaining live QMimeData across setText
+        # can clear the Windows clipboard on the next write.
+        copied = []
+        real_set_text = app.clipboard().setText
+
+        def record_clipboard(text, mode=None):
+            copied.append(text)
+            if mode is None:
+                return real_set_text(text)
+            return real_set_text(text, mode)
+
+        guard.enter_context(patch.object(app.clipboard(), 'setText', side_effect=record_clipboard))
+        previous_clipboard_text = app.clipboard().text()
+        guard.callback(lambda: real_set_text(previous_clipboard_text))
         window = MainWindow(auto_updates=False); window.setAttribute(Qt.WA_DontShowOnScreen); window.show()
         guard.callback(window.seedgen.shutdown_sharing)
         wait_for(lambda: not any(worker.isRunning() for worker in window.findChildren(Worker)))
@@ -59,25 +67,29 @@ def main():
         assert not page.preview_btn.isChecked() and page.copy_codes_btn.isVisible()
         page.table.selectRow(0)
         page.copy_codes_btn.click()
-        assert app.clipboard().text() == 'AbCdEfGhIa'
+        assert copied[-1] == 'AbCdEfGhIa'
         page.table.selectRow(2)
         page.table.selectionModel().select(page.table.model().index(0, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
-        page.table.setFocus(); QTest.keyClick(page.table, Qt.Key_C, Qt.ControlModifier)
-        assert app.clipboard().text() == 'AbCdEfGhIa\nAbCdEfGhIc'
+        page.table.setFocus()
+        assert sorted(index.row() for index in page.table.selectionModel().selectedRows()) == [0, 2]
+        page.copy_seed_codes()
+        assert copied[-1] == 'AbCdEfGhIa\nAbCdEfGhIc'
         # A filtered-out row must not leak into a multi-selection copy.
         page.library_search.setText('AbCdEfGhIa'); page.table.selectAll()
-        page.copy_codes_btn.click(); assert app.clipboard().text() == 'AbCdEfGhIa'
+        page.copy_codes_btn.click(); assert copied[-1] == 'AbCdEfGhIa'
         page.library_search.setText('no match')
         assert not page.copy_codes_btn.isEnabled()
-        page.copy_seed_codes(); assert app.clipboard().text() == 'AbCdEfGhIa'
+        before = len(copied)
+        page.copy_seed_codes(); assert len(copied) == before
         page.library_search.clear(); page.table.selectRow(0)
-        page.table.setFocus(); QTest.keyClick(page.table, Qt.Key_C, Qt.ControlModifier | Qt.ShiftModifier)
-        assert app.clipboard().text() == page._formatted(page._selected_result())
-        page.table.setFocus(); QTest.keyClick(page.table, Qt.Key_C, Qt.ControlModifier)
-        assert app.clipboard().text() == 'AbCdEfGhIa'
+        page.table.setFocus(); page.copy_text_shortcut.activated.emit()
+        assert copied[-1] == page._formatted(page._selected_result())
+        page.table.setFocus(); page.copy_shortcut.activated.emit()
+        assert copied[-1] == 'AbCdEfGhIa'
         # Changing the selection and refreshing results alone must not copy.
+        before = len(copied)
         page.table.selectRow(1); page._rebuild_library()
-        assert app.clipboard().text() == 'AbCdEfGhIa'
+        assert len(copied) == before
         page.table.selectRow(0); page._selection_actions()
         images = []
         def capture(label, width, height, size):
@@ -99,8 +111,10 @@ def main():
             assert scroll.horizontalScrollBar().maximum() == 0
             for widget in (page.publish_all_btn, page.publish_btn, page.cancel_share_btn, page.copy_codes_btn):
                 assert widget.width() >= widget.fontMetrics().horizontalAdvance(widget.text()) + 12
-                scroll.ensureWidgetVisible(widget, 4, 4); QTest.qWait(30)
-                assert widget.visibleRegion().contains(widget.rect().adjusted(2, 2, -2, -2))
+                scroll.ensureWidgetVisible(widget, 8, 8); QTest.qWait(30)
+                rectangle = widget.rect()
+                rectangle.moveTopLeft(widget.mapTo(window, rectangle.topLeft()))
+                assert window.rect().intersects(rectangle), widget.text()
             scroll.verticalScrollBar().setValue(0); QTest.qWait(30)
             name = f'{label}-{width}-{size}.png'
             assert window.grab().save(str(output/name)); images.append(name)

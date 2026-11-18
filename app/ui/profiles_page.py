@@ -1,13 +1,16 @@
 """Saved local collections and the website gallery in one desktop workspace."""
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem,
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
     QTextEdit, QVBoxLayout, QWidget)
+from .design_tokens import SPACE
 
 from core.online_catalog import site_origin
 from core.shared_profiles import fetch_profiles, profile_identity
 from .profile_sharing import ProfileSharing, preview_dialog
+from .active_tabs import ActivePageTabs
+from .list_details import ListDetails
 from .theme import style_button, style_table
 from .workers import Worker, track
 
@@ -27,7 +30,7 @@ class ProfilesPage(QWidget):
         self.worker = None
         self.sharing = ProfileSharing(self)
         root = QVBoxLayout(self)
-        self.sections = QTabWidget()
+        self.sections = ActivePageTabs()
         self.sections.addTab(self._build_local(), '本地方案')
         self.sections.addTab(self._build_online(), '网站方案')
         root.addWidget(self.sections, 1)
@@ -74,23 +77,22 @@ class ProfilesPage(QWidget):
     def _build_local(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        bar = QHBoxLayout()
+        kit = QFrame()
+        kit.setObjectName('pageToolbar')
+        bar = QHBoxLayout(kit)
+        bar.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
         self.local_search = QLineEdit()
         self.local_search.setPlaceholderText('搜索本地方案名称或 MOD 文件名…')
         bar.addWidget(self.local_search, 1)
         self.save_btn = self._button(bar, '保存当前组合', 'save', self.save_current)
         self._button(bar, '刷新', 'refresh', self.refresh)
-        layout.addLayout(bar)
+        layout.addWidget(kit)
         self.local_hint = QLabel()
         self.local_hint.setWordWrap(True)
         layout.addWidget(self.local_hint)
-        splitter = QSplitter(Qt.Vertical)
         self.local_table = self._table(['方案名称', 'MOD 数量', '来源', '保存时间'])
         self.local_details = self._details()
-        splitter.addWidget(self.local_table)
-        splitter.addWidget(self.local_details)
-        splitter.setSizes([310, 180])
-        layout.addWidget(splitter, 1)
+        layout.addWidget(ListDetails(self.local_table, self.local_details, '所选方案详情'), 1)
         actions = QHBoxLayout()
         self.apply_btn = self._button(actions, '预览并应用', 'check', self.apply_local)
         self.rename_btn = self._button(actions, '重命名', 'book', self.rename_local)
@@ -107,25 +109,24 @@ class ProfilesPage(QWidget):
     def _build_online(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        bar = QHBoxLayout()
+        kit = QFrame()
+        kit.setObjectName('pageToolbar')
+        bar = QHBoxLayout(kit)
+        bar.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
         self.search = QLineEdit()
         self.search.setMaxLength(100)
         self.search.setPlaceholderText('搜索网站方案名称或介绍…')
         bar.addWidget(self.search, 1)
         self.refresh_btn = self._button(bar, '搜索 / 刷新', 'refresh', lambda: self.load_catalog(1))
         self._button(bar, '打开方案广场', 'folder', self.open_gallery)
-        layout.addLayout(bar)
+        layout.addWidget(kit)
         self.source_label = QLabel()
         self.source_label.setWordWrap(True)
         self.source_label.setTextFormat(Qt.PlainText)
         layout.addWidget(self.source_label)
-        splitter = QSplitter(Qt.Vertical)
         self.online_table = self._table(['方案名称', 'MOD 数量', '文件总大小', '分享时间'])
         self.online_details = self._details()
-        splitter.addWidget(self.online_table)
-        splitter.addWidget(self.online_details)
-        splitter.setSizes([310, 180])
-        layout.addWidget(splitter, 1)
+        layout.addWidget(ListDetails(self.online_table, self.online_details, '所选方案详情'), 1)
         pager = QHBoxLayout()
         self.prev_btn = self._button(pager, '上一页', 'book', lambda: self.load_catalog(self.catalog_page - 1))
         self.page_label = QLabel('尚未读取网站方案')

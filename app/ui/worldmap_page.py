@@ -8,9 +8,9 @@ import threading
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QFont
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QListWidget, QProgressBar, QPushButton, QSpinBox, QTextBrowser,
-    QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QListWidget, QProgressBar, QPushButton, QTextBrowser,
+    QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget,
 )
 
 from core.io_util import atomic_write_json
@@ -23,6 +23,7 @@ from core.worldmap.localization import place_label, town_label, building_label, 
 from core.worldmap.loot import KINDS, camp_detail, camp_position, item_label, item_rating
 from .theme import style_button, style_table
 from .readable_combo import ReadableComboBox as QComboBox
+from .filter_controls import FilterDoubleSpinBox, FilterSpinBox
 from .active_tabs import ActivePageTabs
 
 COLORS = ('#111b1d', '#27424b', '#73815b', '#4e675d', '#8a8161', '#3e5743', '#788778',
@@ -359,8 +360,7 @@ class WorldMapPage(QWidget):
         self.status.setWordWrap(True); root.addWidget(self.status)
         self.progress = QProgressBar(); self.progress.setRange(0, 0); self.progress.setFixedHeight(5); self.progress.hide()
         root.addWidget(self.progress)
-        split = QSplitter(Qt.Horizontal)
-        split.setChildrenCollapsible(False)
+        columns = QHBoxLayout()
         left = QWidget(); left_layout = QVBoxLayout(left); left_layout.setContentsMargins(0, 0, 4, 0)
         tools = QHBoxLayout()
         fit = QPushButton('全图'); fit.clicked.connect(lambda: self.canvas.fit()); tools.addWidget(fit)
@@ -375,7 +375,7 @@ class WorldMapPage(QWidget):
         for check in (self.road_layer, self.site_layer, self.region_layer):
             check.toggled.connect(self._layers_changed)
         layers.addStretch(); layers.addWidget(QLabel('地图字号'))
-        self.label_size = QSpinBox(); self.label_size.setRange(14, 30)
+        self.label_size = FilterSpinBox(); self.label_size.setRange(14, 30)
         size = settings.get('worldmap_label_size', 18)
         self.label_size.setValue(size if type(size) is int and 14 <= size <= 30 else 18)
         self.label_size.setAccessibleName('地图文字大小'); self.label_size.setMinimumWidth(62)
@@ -384,11 +384,16 @@ class WorldMapPage(QWidget):
         self.canvas = MapCanvas(); self.canvas.town_selected.connect(self.select_town); self.canvas.town_added.connect(self.add_stop)
         self.canvas.label_size = self.label_size.value()
         self.canvas.camp_selected.connect(self.select_camp)
-        left_layout.addWidget(self.canvas, 1)
+        map_frame = QFrame()
+        map_frame.setObjectName('worldMapFrame')
+        map_wrap = QVBoxLayout(map_frame)
+        map_wrap.setContentsMargins(2, 2, 2, 2)
+        map_wrap.addWidget(self.canvas)
+        left_layout.addWidget(map_frame, 1)
         legend = QLabel('金点：居民点 · 红点：军事城镇 · 菱形：红装营地\n滚轮缩放 · 拖动平移 · 双击城镇加入路线')
         legend.setToolTip('蓝线：港口 · 绿线：跑商路线 · 红菱形：红装营地\n单击城镇或营地查看详情；双击城镇加入路线。')
         legend.setWordWrap(True); legend.setObjectName('muted'); left_layout.addWidget(legend)
-        split.addWidget(left)
+        columns.addWidget(left, 3)
         self.tabs = ActivePageTabs(); self.tabs.setMinimumWidth(350)
         self.tabs.setObjectName('mapDetailTabs')
         towns = QWidget(); layout = QVBoxLayout(towns)
@@ -439,10 +444,10 @@ class WorldMapPage(QWidget):
         row = QHBoxLayout()
         self.road_only = QCheckBox('仅走连续道路'); self.road_only.toggled.connect(self.preview_route); row.addWidget(self.road_only)
         row.addWidget(QLabel('日开销'))
-        self.daily_cost = QDoubleSpinBox(); self.daily_cost.setRange(0, 10000); self.daily_cost.setDecimals(0); self.daily_cost.setSuffix(' 克朗')
+        self.daily_cost = FilterDoubleSpinBox(); self.daily_cost.setRange(0, 10000); self.daily_cost.setDecimals(0); self.daily_cost.setSuffix(' 克朗')
         self.daily_cost.valueChanged.connect(self._route_summary); row.addWidget(self.daily_cost, 1); options_layout.addLayout(row)
         quantity_row = QHBoxLayout(); quantity_row.addWidget(QLabel('计划采购'))
-        self.quantity = QSpinBox(); self.quantity.setRange(1, 1000); self.quantity.setValue(1); self.quantity.setSuffix(' 件')
+        self.quantity = FilterSpinBox(); self.quantity.setRange(1, 1000); self.quantity.setValue(1); self.quantity.setSuffix(' 件')
         self.quantity.setToolTip('计划采购数量；不表示产地库存。收益按所填数量估算。')
         self.quantity.valueChanged.connect(self._route_summary); quantity_row.addWidget(self.quantity, 1); options_layout.addLayout(quantity_row)
         self.summary = QLabel('双击地图城镇可自定义多站路线。'); self.summary.setWordWrap(True); self.summary.setTextFormat(Qt.PlainText); route_layout.addWidget(self.summary)
@@ -497,8 +502,8 @@ class WorldMapPage(QWidget):
         layout.addWidget(self.loot_pages, 1)
         self.tabs.addTab(loot, '营地红装')
         self._loot = []; self._filtered_loot = []
-        split.addWidget(self.tabs); split.setStretchFactor(0, 3); split.setStretchFactor(1, 2)
-        root.addWidget(split, 1)
+        columns.addWidget(self.tabs, 2)
+        root.addLayout(columns, 1)
         QApplication.instance().aboutToQuit.connect(self.shutdown)
 
     def activate(self):

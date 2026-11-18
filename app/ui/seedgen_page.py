@@ -3,19 +3,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, QSignalBlocker, QItemSelectionModel, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, QSignalBlocker, QItemSelectionModel, Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox,
-    QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
-    QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QProgressBar,
+    QApplication, QBoxLayout, QCheckBox, QDialog, QDialogButtonBox,
+    QFileDialog, QFormLayout, QFrame, QGridLayout,
+    QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit, QMenu, QMessageBox, QPushButton,
+    QScrollArea, QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QProgressBar,
     QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .readable_combo import ReadableComboBox as QComboBox
+from .filter_controls import FilterDoubleSpinBox, FilterSpinBox
+from .design_tokens import SIZE, SPACE
 from .readable_label import ReadableLabel
-from .active_tabs import ActivePageTabs as SeedWorkspaces
+from .active_tabs import ActivePageTabs as SeedWorkspaces, WorkspacePage
 from core import game as game_mod
 from core.paths import resource_path
 from core.seedgen.config_emitter import (
@@ -56,7 +58,7 @@ LIBRARY_PAGE_SIZE = 500
 
 
 def spin(minimum=0, maximum=200, value=0, unlimited=False):
-    widget = QSpinBox()
+    widget = FilterSpinBox()
     widget.setRange(minimum, maximum)
     widget.setValue(value)
     if unlimited:
@@ -71,7 +73,7 @@ def labeled_row(layout, label, widget, stretch=1):
     return caption
 
 
-class SeedGenPage(QWidget):
+class SeedGenPage(WorkspacePage):
     error_report_ready = Signal(object)
 
     def __init__(self, ctx: AppContext) -> None:
@@ -143,15 +145,28 @@ class SeedGenPage(QWidget):
         root = QVBoxLayout(self)
         root.setSpacing(4)
 
-        self.cfg_box = QGroupBox("Ⅰ  设定远征目标与筛选条件")
+        self.cfg_box = QWidget()
         self.cfg_box.setObjectName("seedFilters")
-        filters = QVBoxLayout(self.cfg_box)
-        filters.setSpacing(4)
-        top = QHBoxLayout()
+        self.cfg_box.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        self.filter_layout = QBoxLayout(QBoxLayout.TopToBottom, self.cfg_box)
+        self.filter_layout.setSizeConstraint(QLayout.SetMinimumSize)
+        self.filter_layout.setContentsMargins(0, 0, 0, 0)
+        self.filter_layout.setSpacing(SPACE['md'])
+        setup_panel = QFrame()
+        setup_panel.setObjectName('searchSetup')
+        setup_layout = QVBoxLayout(setup_panel)
+        setup_layout.setContentsMargins(*[SPACE['md']] * 4)
+        setup_layout.setSpacing(SPACE['sm'])
+        self.filter_layout.addWidget(setup_panel)
+        self.setup_fields = QGridLayout()
+        self.setup_fields.setHorizontalSpacing(SPACE['md'])
+        self.setup_fields.setVerticalSpacing(SPACE['xs'])
+        self.setup_labels = []
+        self._wide_setup = None
+        self._compact_setup = False
         self.mode_combo = QComboBox()
         self.mode_combo.addItems(MODE_LABELS)
         self.mode_combo.setCurrentText("只找开局兄弟（快）")
-        labeled_row(top, "寻找", self.mode_combo, 2)
         self.origin_combo = QComboBox()
         for key, label in ORIGIN_LABELS.items():
             if key != "common":
@@ -161,29 +176,30 @@ class SeedGenPage(QWidget):
             index = self.origin_combo.findData(saved_campaign.get("origin"))
             if index >= 0:
                 self.origin_combo.setCurrentIndex(index)
-        labeled_row(top, "起源", self.origin_combo, 1)
-        help_button = QPushButton("评分说明")
-        style_button(help_button, "book")
-        help_button.clicked.connect(self._show_score_explanation)
-        top.addWidget(help_button)
-        filters.addLayout(top)
-        engine_row = QHBoxLayout()
         self.engine_combo = QComboBox()
         self.engine_combo.addItem("自动选择", "auto")
         self.engine_combo.addItem("独立解算", "offline")
         self.engine_combo.addItem("游戏解算", "game")
         self.engine_combo.setCurrentIndex(max(0, self.engine_combo.findData(ctx.settings.get('seed_engine', 'auto'))))
-        labeled_row(engine_row, "解算方式", self.engine_combo)
+        for name, widget in (('远征目标', self.mode_combo), ('战役起源', self.origin_combo),
+                             ('解算方式', self.engine_combo)):
+            caption = QLabel(name)
+            caption.setObjectName('fieldCaption')
+            caption.setBuddy(widget)
+            widget.setAccessibleName(name)
+            self.setup_labels.append(caption)
+        setup_layout.addLayout(self.setup_fields)
         self.engine_hint = QLabel()
+        self.engine_hint.setObjectName('muted')
         self.engine_hint.setWordWrap(True)
-        engine_row.addWidget(self.engine_hint, 4)
-        filters.addLayout(engine_row)
+        setup_layout.addWidget(self.engine_hint)
         self.origin_hint = QLabel()
         self.origin_hint.setWordWrap(True)
-        filters.addWidget(self.origin_hint)
+        setup_layout.addWidget(self.origin_hint)
         self.filter_tabs = SeedWorkspaces()
         self.filter_tabs.setObjectName("filterTabs")
-        filters.addWidget(self.filter_tabs)
+        self.filter_layout.addWidget(self.filter_tabs)
+        self._arrange_filters(False)
 
         bro_page = QWidget()
         bro_layout = QVBoxLayout(bro_page)
@@ -198,24 +214,27 @@ class SeedGenPage(QWidget):
         self.count_label = labeled_row(rule_row, "至少满足人数", self.bro_count)
         self.more_btn = QPushButton("其他属性…")
         self.more_btn.clicked.connect(self._edit_extra_attributes)
-        rule_row.addWidget(self.more_btn)
         self.traits_btn = QPushButton('特质筛选…')
         self.traits_btn.clicked.connect(self._edit_traits)
-        rule_row.addWidget(self.traits_btn)
         bro_layout.addLayout(rule_row)
         self.rule_stack = QStackedWidget()
         bro_layout.addWidget(self.rule_stack)
         attr_page = QWidget()
-        attr_layout = QHBoxLayout(attr_page)
+        attr_layout = QGridLayout(attr_page)
         attr_layout.setContentsMargins(0, 0, 0, 0)
         self.attr_spins = {}
         for key, value in (("MeleeSkill", 90), ("MeleeDefense", 25), ("RangedSkill", 0)):
             widget = spin(0, 200, value, True)
             widget.setToolTip("11级预估值；按每级都提升该属性计算。选不限则不检查这一项。")
             self.attr_spins[key] = widget
-            labeled_row(attr_layout, ATTRIBUTES[key] + " ≥", widget)
+            column = len(self.attr_spins) - 1
+            caption = QLabel(ATTRIBUTES[key] + '下限')
+            caption.setBuddy(widget)
+            attr_layout.addWidget(caption, 0, column)
+            attr_layout.addWidget(widget, 1, column)
+            attr_layout.setColumnStretch(column, 1)
         self.rule_stack.addWidget(attr_page)
-        preset_label = QLabel("使用所选起源的原始条件；它可能要求特定特性组合。点击「评分说明」了解评分。")
+        preset_label = QLabel("使用所选起源的原始条件；它可能要求特定特性组合。点击「人物评分说明」查看规则。")
         preset_label.setWordWrap(True)
         self.rule_stack.addWidget(preset_label)
         score_page = QWidget()
@@ -225,7 +244,7 @@ class SeedGenPage(QWidget):
         for label, key in (("队伍平均分", "TeamScore"), ("指定职业分", "RoleScore"), ("不限职业分", "AnyRoleScore")):
             self.bro_type_combo.addItem(label, key)
         score_layout.addWidget(self.bro_type_combo, 2)
-        self.bro_score = QDoubleSpinBox()
+        self.bro_score = FilterDoubleSpinBox()
         self.bro_score.setRange(-1.0, 2.0)
         self.bro_score.setSingleStep(0.01)
         self.bro_score.setValue(0.80)
@@ -240,7 +259,15 @@ class SeedGenPage(QWidget):
         self.rule_stack.addWidget(trait_only)
         self.stars_btn = QPushButton('星数与星位…')
         self.stars_btn.clicked.connect(self._edit_stars)
-        bro_layout.addWidget(self.stars_btn)
+        help_button = QPushButton("人物评分说明")
+        help_button.clicked.connect(self._show_score_explanation)
+        extras = QHBoxLayout()
+        extras.addWidget(self.more_btn)
+        extras.addWidget(self.traits_btn)
+        extras.addWidget(self.stars_btn)
+        extras.addWidget(help_button)
+        extras.addStretch()
+        bro_layout.addLayout(extras)
         self.attr_hint = ReadableLabel("同一名兄弟须同时满足以上门槛 · 属性均为11级预估 · 不限项不参与筛选")
         self.attr_hint.setObjectName("muted")
         self.attr_hint.setWordWrap(True)
@@ -293,7 +320,6 @@ class SeedGenPage(QWidget):
         self.weapon_filter = SeedWeaponFilter(ctx.settings)
         self.named_min = self.weapon_filter.total
         self.filter_tabs.addTab(self.weapon_filter, "营地红装")
-        root.addWidget(self.cfg_box)
 
         run_row = QHBoxLayout()
         self.start_btn = QPushButton("开始远征")
@@ -314,18 +340,17 @@ class SeedGenPage(QWidget):
         self.lower_check = QCheckBox("包含小写种子（大小写必须原样复制）")
         self.real11_check = QCheckBox("逐级模拟11级成长（关闭后使用星级平均成长）")
         self.real11_check.setChecked(True)
-        self.progress_label = QLabel("待机 · 点击开始后自动进入所选起源刷种子")
+        self.progress_label = QLabel("就绪 · 命中种子将自动保存")
         self.progress_label.setObjectName("runStatus")
         self.progress_label.setWordWrap(True)
         self._update_campaign_hint()
         self.start_btn.clicked.connect(self.start)
         self.stop_btn.clicked.connect(self.stop)
-        run_row.addWidget(self.start_btn)
-        run_row.addWidget(self.stop_btn)
         run_row.addWidget(self.options_btn)
         run_row.addWidget(self.log_btn)
         run_row.addWidget(self.progress_label, 1)
-        root.addLayout(run_row)
+        run_row.addWidget(self.stop_btn)
+        run_row.addWidget(self.start_btn)
 
         library_row = QHBoxLayout()
         self.library_label = QLabel("找到的种子自动保存在本机")
@@ -338,7 +363,6 @@ class SeedGenPage(QWidget):
         self.gallery_btn = QPushButton("逛种子广场 ↗")
         library_row.addWidget(self.save_btn)
         library_row.addWidget(self.gallery_btn)
-        root.addLayout(library_row)
 
         self.table = QTableWidget(0, 4)
         self.table.setProperty('compactHeaders', True)
@@ -354,7 +378,6 @@ class SeedGenPage(QWidget):
         self.table.setColumnWidth(2, 105)
         self.table.setColumnWidth(3, 70)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        root.addWidget(self.table, 1)
 
         share = QFrame()
         share.setObjectName("sharePanel")
@@ -396,7 +419,6 @@ class SeedGenPage(QWidget):
         share_row.addStretch()
         share_row.addWidget(self.copy_btn)
         share_layout.addLayout(share_row)
-        root.addWidget(share)
 
         preferences = ctx.settings.get("seed_share", {})
         if not isinstance(preferences, dict):
@@ -446,29 +468,24 @@ class SeedGenPage(QWidget):
             self.library_label.setToolTip(str(error))
         self._show_detail()
 
-        # Separate the expedition form from the saved library so filters no
-        # longer squeeze the seed table down to three visible rows.
-        while root.count(): root.takeAt(0)
         self.run_panel = QFrame()
         self.run_panel.setObjectName('seedRunPanel')
         run_panel_layout = QVBoxLayout(self.run_panel)
-        run_panel_layout.setContentsMargins(7, 3, 7, 3)
+        run_panel_layout.setContentsMargins(SPACE['sm'], SPACE['sm'], SPACE['sm'], SPACE['sm'])
         run_panel_layout.addLayout(run_row)
-        root.addWidget(self.run_panel)
         self.sections = SeedWorkspaces()
         self.sections.setObjectName('seedWorkspaces')
         expedition = QWidget(); expedition_layout = QVBoxLayout(expedition)
-        expedition_layout.setContentsMargins(8, 4, 8, 4)
-        expedition_layout.setSpacing(6)
+        expedition_layout.setContentsMargins(*[SPACE['md']] * 4)
+        expedition_layout.setSpacing(SPACE['sm'])
         expedition_layout.addWidget(self.cfg_box)
-        expedition_footer = QHBoxLayout()
-        hint = QLabel('命中结果自动保存；切换查看种子时，远征继续运行。')
-        hint.setWordWrap(True); hint.setObjectName('muted'); expedition_footer.addWidget(hint, 1)
-        show_library = QPushButton('查看我的种子 →')
-        show_library.setObjectName('seedLibraryLink')
-        show_library.clicked.connect(lambda: self.sections.setCurrentIndex(1))
-        expedition_footer.addWidget(show_library)
-        expedition_layout.addLayout(expedition_footer); expedition_layout.addStretch()
+        expedition_layout.addStretch(1)
+        self.expedition_scroll = QScrollArea()
+        self.expedition_scroll.setObjectName('expeditionScroll')
+        self.expedition_scroll.setFrameShape(QFrame.NoFrame)
+        self.expedition_scroll.setWidgetResizable(True)
+        self.expedition_scroll.setWidget(expedition)
+        self.expedition_scroll.viewport().installEventFilter(self)
         library_page = QWidget(); library_layout = QVBoxLayout(library_page)
         library_layout.setContentsMargins(6, 6, 6, 6)
         library_layout.setSpacing(6)
@@ -534,13 +551,10 @@ class SeedGenPage(QWidget):
         self.preview_btn = QPushButton('档案与分享'); self.preview_btn.setCheckable(True); tools.addWidget(self.preview_btn)
         self.preview_btn.setToolTip('在右侧展开所选种子的档案、补充介绍和公开分享工具。')
         library_layout.addLayout(tools)
-        self.library_splitter = QSplitter(Qt.Horizontal)
-        self.library_splitter.setChildrenCollapsible(False)
-        self.library_splitter.addWidget(self.table)
-        self.library_splitter.addWidget(self.archive_panel)
-        self.library_splitter.setStretchFactor(0, 3)
-        self.library_splitter.setStretchFactor(1, 2)
-        library_layout.addWidget(self.library_splitter, 1)
+        columns = QHBoxLayout()
+        columns.addWidget(self.table, 3)
+        columns.addWidget(self.archive_panel, 2)
+        library_layout.addLayout(columns, 1)
         paging = QHBoxLayout()
         self.library_page_label = QLabel()
         self.library_page_label.setObjectName('muted')
@@ -561,7 +575,8 @@ class SeedGenPage(QWidget):
         self.selection_hint.setObjectName('muted'); self.selection_hint.setWordWrap(True)
         self.selection_hint.setToolTip('Ctrl / Shift 可多选 · 双击查看完整档案 · 删除后可从回收站恢复')
         library_layout.addWidget(self.selection_hint)
-        self.sections.addTab(expedition, '寻找新开局'); self.sections.addTab(library_page, '我的种子')
+        self.sections.addTab(self.expedition_scroll, '寻找新开局')
+        self.sections.addTab(library_page, '我的种子')
         from .worldmap_page import WorldMapPage
         self.map_preview = WorldMapPage(ctx.settings)
         self.sections.addTab(self.map_preview, '离线地图与跑商')
@@ -571,6 +586,7 @@ class SeedGenPage(QWidget):
         self.map_preview_button.clicked.connect(self._open_selected_map)
         tools.insertWidget(tools.indexOf(self.preview_btn), self.map_preview_button)
         root.addWidget(self.sections, 1)
+        root.addWidget(self.run_panel)
         self.library_search.textChanged.connect(self._filter_library)
         self.library_view.currentIndexChanged.connect(self._change_library_view)
         self.delete_btn.clicked.connect(self.delete_selected)
@@ -581,6 +597,37 @@ class SeedGenPage(QWidget):
         self._rebuild_library()
         if self.results: self.sections.setCurrentIndex(1)
         fit_form_controls(self)
+
+    def _arrange_filters(self, wide):
+        if self._wide_setup == wide:
+            return
+        self._wide_setup = wide
+        self.filter_layout.setDirection(QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom)
+        self.filter_layout.setStretch(0, 1 if wide else 0)
+        self.filter_layout.setStretch(1, 3 if wide else 0)
+        self.filter_layout.setAlignment(self.filter_layout.itemAt(0).widget(), Qt.AlignTop)
+        self.filter_layout.setAlignment(self.filter_tabs, Qt.AlignTop)
+        for index, label in enumerate(self.setup_labels):
+            row, column = (index * 2, 0) if wide else (0, index)
+            self.setup_fields.addWidget(label, row, column)
+            self.setup_fields.addWidget(label.buddy(), row + 1, column)
+            self.setup_fields.setColumnStretch(index, int(not wide or index == 0))
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Resize and watched is self.expedition_scroll.viewport():
+            line = self.fontMetrics().height()
+            wide = event.size().width() >= max(SIZE['expeditionColumnsWidth'], 40 * line)
+            self._arrange_filters(wide)
+            short = event.size().height() < max(400, 16 * line)
+            if self._compact_setup != short:
+                self._compact_setup = short
+                inset = SPACE['sm' if short else 'md']
+                self.expedition_scroll.widget().layout().setContentsMargins(inset, inset, inset, inset)
+                self.filter_layout.itemAt(0).widget().layout().setContentsMargins(inset, inset, inset, inset)
+                self.engine_hint.setVisible(not short)
+            fewer_rows = event.size().height() < (16 if wide else 22) * line
+            self.weapon_filter.fit_page(SIZE['requirementsCompactPage' if fewer_rows else 'requirementsPerPage'], short)
+        return super().eventFilter(watched, event)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -928,8 +975,7 @@ class SeedGenPage(QWidget):
             star_summary.append(f'总计至少{self.star_min}星')
         for key, (low, high) in self.star_ranges.items():
             star_summary.append(f'{ATTRIBUTES[key]}{"恰好" if low == high else "至少"}{low}星')
-        self.stars_btn.setText('星数与星位：' + ('；'.join(star_summary[:2]) +
-            (f'（另设{len(star_summary) - 2}项）' if len(star_summary) > 2 else '') if star_summary else '不限（可选9星、指定属性星位）'))
+        self.stars_btn.setText(f'星数与星位（{len(star_summary)}）' if star_summary else '星数与星位…')
         self.stars_btn.setToolTip('同一名兄弟须同时满足星数、星位、属性及特质。' + '；'.join(star_summary))
         selected = len(self.required_traits) + len(self.excluded_traits)
         self.traits_btn.setText(f'特质筛选（{selected}项）' if selected else '特质筛选…')
@@ -1005,9 +1051,8 @@ class SeedGenPage(QWidget):
             self.filter_tabs.setTabEnabled(index, active)
         if not enabled[self.filter_tabs.currentIndex()]:
             self.filter_tabs.setCurrentIndex(enabled.index(True))
-        self.filter_tabs.setTabText(0, "开局兄弟" if enabled[0] else "本次不筛人物")
-        self.filter_tabs.setTabText(1, "地图与港口" if enabled[1] else "本次不筛地图")
-        self.filter_tabs.setTabText(2, "营地红装" if enabled[2] else "本次不筛红装")
+        for index, active in enumerate(enabled):
+            self.filter_tabs.setTabVisible(index, active)
         self._engine_changed()
 
     def _engine_changed(self, *_args):
@@ -1024,6 +1069,8 @@ class SeedGenPage(QWidget):
             '自制起源暂需游戏解算，请切换解算方式'
             if selected == 'offline' else
             '游戏解算 · 需要游戏目录，并会临时切换 MOD')
+        self.engine_combo.setToolTip(self.engine_hint.text())
+        self.engine_combo.setAccessibleDescription(self.engine_hint.text())
         self.ctx.settings.set('seed_engine', selected)
 
     def _origin_changed(self, *_args) -> None:

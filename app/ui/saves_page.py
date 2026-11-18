@@ -4,13 +4,15 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QSizePolicy, QSplitter, QTabWidget, QTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+    QLineEdit, QMessageBox, QPushButton, QTabWidget, QTextEdit, QVBoxLayout, QWidget)
+from .design_tokens import SPACE
 
 from core import shared_saves
 from core.online_catalog import site_origin
 from .profile_sharing import ProfileSharing, preview_dialog
 from .profiles_page import ProfilesPage
+from .list_details import ListDetails
 from .theme import style_button
 
 
@@ -53,6 +55,11 @@ class SavesPage(QWidget):
     def _local(self):
         page, layout = QWidget(), QVBoxLayout()
         page.setLayout(layout)
+        kit = QFrame()
+        kit.setObjectName('pageToolbar')
+        kit_layout = QVBoxLayout(kit)
+        kit_layout.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
+        kit_layout.setSpacing(SPACE['xs'])
         bar = QHBoxLayout()
         self.directory_label = QLabel()
         self.directory_label.setWordWrap(True)
@@ -60,44 +67,43 @@ class SavesPage(QWidget):
         bar.addWidget(self.directory_label, 1)
         self.folder_btn = self._button(bar, '选择存档目录', 'folder', self.choose_directory)
         self.local_refresh_btn = self._button(bar, '刷新', 'refresh', self.refresh)
-        layout.addLayout(bar)
+        kit_layout.addLayout(bar)
+        actions = QHBoxLayout()
+        self.share_btn = self._button(actions, '分享存档与 MOD', 'save', self.share_selected)
+        self.import_btn = self._button(actions, '通过链接恢复…', 'download', self.import_link)
+        self.recover_btn = self._button(actions, '恢复上次导入', 'refresh', self.recover)
+        actions.addStretch()
+        kit_layout.addLayout(actions)
+        layout.addWidget(kit)
         hint = QLabel('先退出游戏，并确认当前启用的 MOD 与所选战役一致。分享会包含整套 MOD；已有存档和 MOD 不会因分享而改动。')
+        hint.setObjectName('muted')
         hint.setWordWrap(True)
         layout.addWidget(hint)
         self.local_table = ProfilesPage._table(['战役文件', '大小', '修改时间'])
         layout.addWidget(self.local_table, 1)
-        bar = QHBoxLayout()
-        self.share_btn = self._button(bar, '分享存档与 MOD', 'save', self.share_selected)
-        self.import_btn = self._button(bar, '通过链接恢复…', 'download', self.import_link)
-        self.recover_btn = self._button(bar, '恢复上次导入', 'refresh', self.recover)
-        bar.addStretch()
-        layout.addLayout(bar)
         self.local_table.itemSelectionChanged.connect(self.update_controls)
         return page
 
     def _online(self):
         page, layout = QWidget(), QVBoxLayout()
         page.setLayout(layout)
-        bar = QHBoxLayout()
+        kit = QFrame()
+        kit.setObjectName('pageToolbar')
+        bar = QHBoxLayout(kit)
+        bar.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
         self.search = QLineEdit()
         self.search.setMaxLength(100)
         self.search.setPlaceholderText('查找战役名称或介绍…')
         bar.addWidget(self.search, 1)
         self.refresh_btn = self._button(bar, '搜索 / 刷新', 'refresh', lambda: self.load_catalog(1))
         self._button(bar, '打开存档广场', 'folder', self.open_gallery)
-        layout.addLayout(bar)
-        splitter = QSplitter(Qt.Vertical)
-        splitter.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+        layout.addWidget(kit)
         self.online_table = ProfilesPage._table(['战役名称', 'MOD 数量', '整套大小', '游戏版本'])
         self.online_table.setMinimumHeight(96)
-        splitter.addWidget(self.online_table)
         self.details = QTextEdit()
         self.details.setReadOnly(True)
         self.details.setMinimumHeight(64)
-        splitter.addWidget(self.details)
-        splitter.setSizes([290, 120])
-        splitter.setChildrenCollapsible(False)
-        layout.addWidget(splitter, 1)
+        layout.addWidget(ListDetails(self.online_table, self.details, '所选战役详情'), 1)
         pager = QHBoxLayout()
         self.prev_btn = self._button(pager, '上一页', 'book', lambda: self.load_catalog(self.catalog_page - 1))
         self.page_label = QLabel('尚未读取存档广场')

@@ -5,11 +5,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QItemSelectionModel, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
+    QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
-    QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget,
 )
+from .design_tokens import SPACE
 
 from core.modinfo import CATEGORY_LABELS, analyze_zip
 from core.installed_mod_catalog import resolve_installed_mod
@@ -17,6 +18,7 @@ from core.modstore import load_index
 from core.online_catalog import OnlineInstaller
 from core.site_config import SITE_ORIGIN, same_site
 from .app_context import AppContext
+from .active_tabs import ActivePageTabs
 from .workers import Worker, track, modify_files
 from .theme import GREEN, MUTED, style_button, style_table
 from PySide6.QtGui import QColor
@@ -46,9 +48,9 @@ class ModsPage(QWidget):
         self._row_buttons_state = None
 
         root = QVBoxLayout(self)
-        tabs = self.sections = QTabWidget()
-        tabs.addTab(self._build_installed_tab(), "已安装（启用 / 禁用）")
-        tabs.addTab(self._build_repo_tab(), "仓库（内置合集 / 外部导入）")
+        tabs = self.sections = ActivePageTabs()
+        tabs.addTab(self._build_installed_tab(), "已安装")
+        tabs.addTab(self._build_repo_tab(), "本地仓库")
         from .online_mods import OnlineModsPage
         self.online = OnlineModsPage(ctx, self._can_modify, self)
         self.online.catalog_changed.connect(self._online_catalog_changed)
@@ -103,13 +105,9 @@ class ModsPage(QWidget):
             (self.open_dir_btn, self._open_dir),
         ):
             b.clicked.connect(fn)
-            toolbar.addWidget(b)
-        toolbar.addStretch(1)
         self.status_label = QLabel("—")
         self.status_label.setWordWrap(True)
         self.status_label.setTextFormat(Qt.PlainText)
-        lay.addLayout(toolbar)
-        profile_bar = QHBoxLayout()
         for button, callback in ((self.save_profile_btn, self.save_profile),
                 (self.apply_profile_btn, self.apply_profile),
                 (self.share_profile_btn, lambda: self.sharing.share()),
@@ -117,14 +115,10 @@ class ModsPage(QWidget):
                 (self.manage_profiles_btn, lambda: self.profiles_requested.emit(False)),
                 (self.bisect_btn, self.start_bisect)):
             button.clicked.connect(callback)
-            profile_bar.addWidget(button)
         self.share_profile_btn.setToolTip('分享保存的 MOD 组合，只上传网站缺失的文件。')
         self.import_profile_btn.setToolTip('浏览网站现有方案，选择后预览并应用；也支持链接导入。')
         style_button(self.share_profile_btn, 'save')
         style_button(self.import_profile_btn, 'download')
-        profile_bar.addStretch(1)
-        lay.addLayout(profile_bar)
-        lay.addWidget(self.status_label)
         self.catalog_status = QLabel('进入军械库后自动检查官网版本')
         self.catalog_status.setWordWrap(True)
         self.catalog_status.setTextFormat(Qt.PlainText)
@@ -134,10 +128,16 @@ class ModsPage(QWidget):
         self.cancel_update_btn.setVisible(False)
         style_button(self.cancel_update_btn, 'stop')
         catalog_bar.addWidget(self.cancel_update_btn)
-        lay.addLayout(catalog_bar)
 
+        kit = QFrame()
+        kit.setObjectName('pageToolbar')
+        kit_layout = QVBoxLayout(kit)
+        kit_layout.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
+        kit_layout.setSpacing(SPACE['xs'])
         filters = QHBoxLayout()
         self.installed_search = QLineEdit()
+        self.installed_search.setClearButtonEnabled(True)
+        self.installed_search.setAccessibleName('搜索已安装 MOD')
         self.installed_search.setPlaceholderText('搜索已安装 MOD 名称、文件名或 ID…')
         self.state_filter = QComboBox()
         self.state_filter.addItems(['全部状态', '已启用', '已禁用'])
@@ -145,8 +145,28 @@ class ModsPage(QWidget):
         self.recover_btn.clicked.connect(self.recover)
         filters.addWidget(self.installed_search, 1)
         filters.addWidget(self.state_filter)
+        filters.addWidget(self.refresh_btn)
         filters.addWidget(self.recover_btn)
-        lay.addLayout(filters)
+        kit_layout.addLayout(filters)
+        for button in (self.enable_btn, self.disable_btn, self.uninstall_btn):
+            toolbar.addWidget(button)
+        toolbar.addStretch()
+        toolbar.addWidget(self.save_profile_btn)
+        self.more_btn = QPushButton('更多方案与维护')
+        self.more_btn.setCheckable(True)
+        toolbar.addWidget(self.more_btn)
+        kit_layout.addLayout(toolbar)
+        lay.addWidget(kit)
+        more = QWidget()
+        more_actions = QGridLayout(more)
+        more_actions.setContentsMargins(0, 0, 0, 0)
+        for i, button in enumerate((self.apply_profile_btn, self.share_profile_btn, self.manage_profiles_btn,
+                                    self.import_profile_btn, self.open_dir_btn, self.bisect_btn)):
+            more_actions.addWidget(button, i // 3, i % 3)
+        more.setVisible(False)
+        self.more_btn.toggled.connect(more.setVisible)
+        self.more_btn.toggled.connect(lambda expanded: self.more_btn.setText('收起方案与维护' if expanded else '更多方案与维护'))
+        lay.addWidget(more)
         self.empty_box = QWidget()
         empty = QHBoxLayout(self.empty_box)
         self.empty_label = QLabel('还没有安装 MOD，从在线军械库挑选或导入 ZIP。')
@@ -175,6 +195,8 @@ class ModsPage(QWidget):
         for position, column in enumerate((2, 3, 4, 5), start=1):
             header.moveSection(header.visualIndex(column), position)
         lay.addWidget(self.table, 1)
+        lay.addWidget(self.status_label)
+        lay.addLayout(catalog_bar)
         self.table.itemSelectionChanged.connect(self.update_controls)
         self.installed_search.textChanged.connect(self.filter_installed)
         self.state_filter.currentTextChanged.connect(self.filter_installed)
@@ -649,19 +671,18 @@ class ModsPage(QWidget):
         toolbar.addWidget(self.search_edit, 1)
         lay.addLayout(toolbar)
 
-        splitter = QSplitter(Qt.Horizontal)
+        columns = QHBoxLayout()
         self.cat_list = QListWidget()
         self.cat_list.currentItemChanged.connect(lambda *_: self._filter_repo())
-        splitter.addWidget(self.cat_list)
+        columns.addWidget(self.cat_list, 1)
         self.repo_table = QTableWidget(0, 4)
         style_table(self.repo_table)
         self.repo_table.setHorizontalHeaderLabels(["名称", "文件名", "分类", "说明"])
         self.repo_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.repo_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.repo_table.setColumnWidth(1, 340)
-        splitter.addWidget(self.repo_table)
-        splitter.setSizes([160, 700])
-        lay.addWidget(splitter, 1)
+        columns.addWidget(self.repo_table, 4)
+        lay.addLayout(columns, 1)
         self.repo_status = QLabel("—")
         lay.addWidget(self.repo_status)
         return w

@@ -2,8 +2,8 @@
   "schema": 1,
   "game_version": "1.5.2.3",
   "provenance": "Original local game scripts; BBMOD independently reviewed Chinese terminology.",
-  "translation_sha256": "fc78879fd897dc89bd5816a7d41e94098c7509e32be721bf618d37fa385693b1",
-  "named_catalog_sha256": "959b069514b1ee0e2a28cae2bb16aca16a2e7cd1c5327662dfb871cb43383e26",
+  "translation_sha256": "6c31514a1b21ed0f204b6700925296c253569798cfd6672110f99a475fb5b79c",
+  "named_catalog_sha256": "e2a880ff11b207ac8e220fbcba310faa5593cb99c6044d5358dd4b88f1c5e907",
   "source_sha256": {
     "scripts/items/armor/adorned_heavy_mail_hauberk.nut": "389574133a18c0f7e4eb59f89b4ce9007db7d85fe2ef2ce446f0a9d0724d1cbb",
     "scripts/items/armor/adorned_mail_shirt.nut": "66baa8f0baf7b540cd0df4e903edb0fa5459539f92ecb0ecf11d5825d4f42985",

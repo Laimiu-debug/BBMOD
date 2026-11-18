@@ -38,8 +38,12 @@ def selftest() -> int:
     hooks_ready = len(hooks_assets()) == 4
     trait_count = len(traits())
     weapon_count = len(NAMED_WEAPONS)
-    weapons_ready = (bool(w.seedgen.weapon_filter.rows)
-        and all(row.weapon.count() == len(WEAPON_CHOICES) for row in w.seedgen.weapon_filter.rows))
+    from ui.seed_weapon_filter import WeaponRequirementDialog
+    weapon_filter = w.seedgen.weapon_filter
+    editor = WeaponRequirementDialog(weapon_filter.rows[0], 0, False, weapon_filter)
+    weapons_ready = (editor.weapon.count() == len(WEAPON_CHOICES)
+                     and all(row.weapon in WEAPON_CHOICES for row in weapon_filter.rows))
+    editor.deleteLater()
     ports_ready = all(getattr(w.seedgen, name, None) is not None
                       and getattr(w.seedgen, name).objectName() == name
                       for name in ('north_south_ports', 'arena_port'))

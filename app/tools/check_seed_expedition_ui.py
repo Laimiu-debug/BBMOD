@@ -117,7 +117,7 @@ def main():
                     controls += [page.bro_count, *page.attr_spins.values(), page.attr_hint]
                 capture(name, controls, screenshot=True)
             page.weapon_filter.weapons_enabled.setChecked(True)
-            capture('weapon-rows', [page.weapon_filter.add, page.weapon_filter.rows[0].weapon], screenshot=True)
+            capture('weapon-rows', [page.weapon_filter.add, page.weapon_filter.edit_buttons[0]], screenshot=True)
             page.sections.setCurrentIndex(1)
             page.preview_btn.setChecked(False)
             capture('library', [page.library_search, page.table, page.next_page_btn, page.selection_hint], screenshot=True)

@@ -35,9 +35,11 @@ def main():
             for width, height in [(1360, 960), (1080, 720)]:
                 window.resize(width, height)
                 window.select_page(4)
+                window.settings_page.sections.setCurrentIndex(2)
                 app.processEvents()
                 window.page_scrolls[4].ensureWidgetVisible(window.settings_page.auto_crash_upload)
                 app.processEvents()
+                assert window.settings_page.auto_crash_upload.isVisible()
                 assert not window.settings_page.auto_crash_upload.isChecked()
                 window.grab().save(str(out / f'settings-{width}.png'))
             window.settings_page.crash_reports_button.click()

@@ -230,16 +230,22 @@ def test_filter_migration_validation_and_limit():
     assert not widget.total_enabled.isChecked()
     widget.total_enabled.setChecked(True)
     assert widget.conditions() == [rule([W('weapon.named_javelin', 2, 75, 100)], 30)]
-    widget.rows[0].weapon.setEditText('不存在的自定义脚本')
-    with pytest.raises(ValueError): widget.conditions()
+    widget.edit_buttons[0].click()
+    editor = widget.editor
+    editor.weapon.setEditText('不存在的自定义脚本')
+    editor.save.click()
+    assert editor.error.isVisible() and widget.conditions() == [rule([W('weapon.named_javelin', 2, 75, 100)], 30)]
+    editor.cancel.click()
     widget.weapons_enabled.setChecked(False)
-    assert widget.conditions() == [['NamedNumber', 30]]  # Disabled invalid row is ignored.
+    assert widget.conditions() == [['NamedNumber', 30]]
     widget.total_enabled.setChecked(False)
     with pytest.raises(ValueError, match='至少启用'): widget.conditions()
     widget.total_enabled.setChecked(True)
     widget.weapons_enabled.setChecked(True)
-    widget.rows[0].weapon.setCurrentIndex(0)
-    for _ in range(25): widget.add_requirement()
+    for _ in range(25):
+        widget.add.click()
+        if widget.editor:
+            widget.editor.save.click()
     assert len(widget.rows) == 20 and not widget.add.isEnabled()
     assert len(SeedWeaponFilter(settings).rows) == 20
     widget.close()

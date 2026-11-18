@@ -5,7 +5,7 @@ import zipfile
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
@@ -90,6 +90,20 @@ def test_website_browse_without_game_copy_and_selected_apply(app, page, monkeypa
     assert calls == [(ORIGIN, '', 1)]
     assert page.online_table.rowCount() == 1
     assert '<b>组合</b>' in page.online_details.toPlainText()
+    pane = page.online_details.parentWidget()
+    page.resize(1280, 680)
+    page.show()
+    QTest.qWait(30)
+    assert not page.online_details.isVisible()
+    QTest.mouseClick(pane.toggle, Qt.LeftButton)
+    app.processEvents()
+    assert page.online_details.isVisible()
+    assert page.online_table.geometry().right() < page.online_details.geometry().left()
+    page.resize(820, 620)
+    QTest.qWait(30)
+    assert page.online_table.geometry().bottom() < page.online_details.geometry().top()
+    QTest.mouseClick(pane.toggle, Qt.LeftButton)
+    assert not page.online_details.isVisible()
     assert page.online_apply_btn.isEnabled()
     page.copy_online_btn.click()
     assert QApplication.clipboard().text() == ORIGIN + f'/profiles/{IDENTITY}/'

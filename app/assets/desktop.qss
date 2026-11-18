@@ -1,0 +1,232 @@
+/* War-table shell: leather outer frame, parchment ledger wells */
+QWidget { color:{color.text}; font-family:{family.body}; font-size:{font.body}; }
+QMainWindow, #windowRoot { background:{color.canvas}; }
+#workspace {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.paperDark},stop:0.08 {color.canvas},stop:1 {color.canvas});
+}
+QLabel, QCheckBox { background:transparent; }
+
+/* Iron command bar */
+#gameBar {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.ironLight},stop:0.22 {material.ironDark},stop:1 {color.shellPanel});
+    border-top:1px solid {material.rimLight}; border-bottom:3px solid {color.brass};
+}
+#gameBar QLabel { color:{color.onShellMuted}; font-weight:bold; font-size:{font.caption}; }
+#gamePath {
+    color:{color.onShell}; background:rgba(0,0,0,55); border:1px solid {color.shellLine};
+    border-bottom-color:{color.brass}; padding:{space.xs}px {space.sm}px; border-radius:{size.radius}px;
+}
+#gamePath:focus { border-color:{color.brass}; background:rgba(0,0,0,80); }
+#websiteBadge {
+    background:transparent; border:1px solid transparent; color:{color.onPrimary}; text-align:left;
+    font-family:{family.brand}; font-size:{font.brand}; font-weight:bold; padding:0 {space.sm}px;
+}
+#websiteBadge:hover, #websiteBadge:focus {
+    background:{color.shellHover}; border-color:{color.brass}; border-bottom-color:{material.rimLight};
+}
+
+/* Leather navigation rail */
+#sidebar { background:{color.sidebar}; }
+#navSection {
+    color:{color.brass}; font-family:{family.brand}; font-size:{font.caption}; font-weight:bold;
+    padding:{space.sm}px {space.sm}px {space.xxs}px; letter-spacing:1px;
+}
+#navButton {
+    text-align:left; min-height:{size.controlContent}px; padding:{space.xs}px {space.md}px;
+    background:transparent; color:{color.onShell}; border:1px solid transparent; border-radius:{size.radius}px;
+}
+#navButton:hover { background:{color.shellHover}; border-color:{color.shellLine}; }
+#navButton:checked {
+    background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {color.primary},stop:0.7 {color.primaryPressed},stop:1 {material.woodDark});
+    color:{color.onPrimary}; border:1px solid {color.shellLine}; border-left:4px solid {color.brass}; font-weight:bold;
+}
+#navButton:focus, #versionBadge:focus { border-color:{color.brass}; }
+#versionBadge {
+    text-align:left; color:{color.onShellMuted}; background:rgba(0,0,0,40);
+    border:1px solid {color.shellLine}; border-bottom-color:{color.brass};
+    font-size:{font.caption}; padding:{space.xs}px {space.sm}px; border-radius:{size.radius}px;
+}
+#versionBadge:hover { background:{color.shellHover}; color:{color.onShell}; }
+#pageScroll, #pageScroll > QWidget > QWidget { background:transparent; border:none; }
+#sidebarScroll, #sidebarScroll > QWidget, #sidebarScroll QFrame#sidebar { background:{color.sidebar}; border:none; }
+#sidebarScroll QFrame#sidebar {
+    border-image:url({assets.path}/{material.leather}) 8 8 8 8 stretch stretch; border-width:3px;
+}
+
+/* Ledger page chrome */
+#pageHeading {
+    color:{color.text}; font-family:{family.brand}; font-size:{font.title}; font-weight:bold;
+    border-bottom:2px solid {color.brass}; padding-bottom:{space.xs}px; background:transparent;
+}
+#sectionHeading { color:{color.text}; font-size:{font.section}; font-weight:bold; }
+#fieldCaption { color:{color.muted}; font-weight:bold; font-size:{font.caption}; }
+#pageToolbar, #marchSteps {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.paperLight},stop:1 {material.paperDark});
+    border:1px solid {color.line}; border-bottom:2px solid {color.controlLine}; border-radius:{size.radius}px;
+}
+#paperWell, #diagnosisWell, #sharePanel, #fontPreview, #diagnosisEmpty, #searchSetup {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.paperLight},stop:1 {color.panel});
+    border:1px solid {color.line}; border-left:3px solid {color.brass}; border-radius:{size.radius}px;
+}
+#searchSetup { border-left:3px solid {color.controlLine}; }
+#workspaceHint, #runStatus, #muted, #ruleLimits { color:{color.muted}; }
+#workspaceHint, #runStatus, #muted { font-size:{font.caption}; }
+#campStatus {
+    border:1px solid {color.shellLine}; border-bottom:2px solid {color.brass}; border-radius:{size.radius}px;
+    min-height:{size.campHeroMin}px; max-height:{size.campHeroMax}px;
+}
+#campStatus QLabel { color:{color.onShell}; }
+#campStatus #campOverview { font-size:{font.section}; font-weight:bold; }
+#seedRunPanel {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.woodLight},stop:1 {material.woodDark});
+    border-top:3px solid {color.brass};
+}
+#seedRunPanel #runStatus { color:{color.onShellMuted}; }
+#ruleCard {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.paperLight},stop:1 {color.alternate});
+    border:1px solid {color.line}; border-left:3px solid {color.brass}; border-radius:{size.radius}px;
+}
+#inventorySlot {
+    background:{color.shellPanel}; border:1px solid {color.controlLine}; border-bottom-color:{color.brass};
+    border-radius:{size.radius}px;
+}
+#ruleEditorBanner { border-image:url({assets.path}/{material.leather}) 8 8 8 8 stretch stretch; border-width:3px; }
+#bannerHeading { color:{color.onPrimary}; font-size:{font.section}; font-weight:bold; font-family:{family.brand}; }
+#ruleName { font-weight:bold; }
+#removeRule, #formError { color:{color.danger}; }
+#updateNotice, #crashReportNotice {
+    background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {color.shellPanel},stop:1 {material.woodDark});
+    border:1px solid {color.shellLine}; border-left:4px solid {color.brass}; border-radius:{size.radius}px;
+    color:{color.onShell}; text-align:left; padding:{space.xs}px {space.md}px;
+}
+#updateNotice QLabel, #crashReportNotice { color:{color.onShell}; }
+#listDetailsToggle { font-size:{font.caption}; }
+
+/* Content hierarchy */
+QDialog, QMessageBox { background:{color.panel}; }
+QTabWidget::pane {
+    background:{color.panel}; border:1px solid {color.line}; border-top:2px solid {color.brass}; top:-1px;
+}
+#expeditionScroll, #expeditionScroll > QWidget > QWidget { background:{color.panel}; border:none; }
+#ruleEditorScroll, #ruleEditorScroll > QWidget > QWidget { background:{color.panel}; border:none; }
+QTabBar::tab {
+    background:transparent; border:none; border-bottom:2px solid transparent; color:{color.muted};
+    padding:{space.sm}px {space.lg}px; margin-right:{space.xxs}px;
+}
+QTabBar::tab:hover:!selected { color:{color.text}; background:{color.hover}; }
+QTabBar::tab:selected {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.woodLight},stop:1 {material.woodDark});
+    color:{color.onPrimary}; border-bottom-color:{color.brass}; font-weight:bold;
+}
+QTabBar::tab:disabled { background:transparent; color:{color.onDisabled}; }
+QGroupBox {
+    background:{color.panel}; border:1px solid {color.line}; border-top:2px solid {color.controlLine};
+    border-radius:{size.radius}px; margin-top:{space.md}px; padding:{space.lg}px {space.md}px {space.sm}px;
+    font-weight:bold;
+}
+QGroupBox::title {
+    subcontrol-origin:margin; subcontrol-position:top left; left:{space.md}px; top:0;
+    background:{color.panel}; color:{color.text}; padding:0 {space.xs}px;
+}
+#localizationControls { padding:{space.md}px {space.xs}px {space.xs}px; }
+#localizationCurrentName { font-weight:bold; font-size:{font.section}; }
+#settingsPanel {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.paperLight},stop:1 {color.panel});
+    border:1px solid {color.line}; border-left:3px solid {color.brass}; border-radius:{size.radius}px;
+}
+#seedWorkspaces > QTabBar::tab { padding:{space.xs}px {space.lg}px; }
+#filterTabs::pane, #seedArchivePanel::pane { background:{color.panel}; }
+#filterTabs QTabBar::tab, #seedArchivePanel > QTabBar::tab, #mapDetailTabs > QTabBar::tab {
+    padding:{space.xs}px {space.sm}px;
+}
+#mapTownDetails > QTabBar::tab, #mapRouteDetails > QTabBar::tab, #mapLootDetails > QTabBar::tab {
+    padding:{space.xxs}px {space.sm}px;
+}
+#fontPreview QLabel { background:transparent; border:none; }
+#diagnosisSummary { color:{color.text}; font-weight:bold; }
+#diagnosisEmpty { color:{color.muted}; padding:{space.lg}px; }
+#worldMapFrame {
+    background:{color.shellPanel}; border:1px solid {color.shellLine}; border-bottom:2px solid {color.brass};
+    border-radius:{size.radius}px;
+}
+
+/* Buttons, form fields and visible focus */
+QPushButton {
+    color:{color.text};
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.paperLight},stop:1 {color.button});
+    border:1px solid {color.controlLine}; border-bottom-color:{color.muted};
+    border-radius:{size.radius}px; padding:{space.xs}px {space.md}px; min-height:{size.controlContent}px;
+}
+QPushButton:hover { background:{color.hover}; border-color:{color.focus}; }
+QPushButton:pressed, QPushButton:checked { background:{color.pressed}; border-color:{color.focus}; }
+QPushButton:focus { border:{size.focusBorder}px solid {color.focus}; }
+QPushButton[primary="true"] {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {color.primaryHover},stop:1 {color.primaryPressed});
+    color:{color.onPrimary}; border-color:{color.primaryPressed}; border-top:2px solid {color.brass}; font-weight:bold;
+}
+QPushButton[primary="true"]:hover { background:{color.primaryHover}; }
+QPushButton[primary="true"]:pressed { background:{color.primaryPressed}; }
+QPushButton[primary="true"]:focus { border-color:{color.brass}; }
+QPushButton:disabled, QPushButton[primary="true"]:disabled {
+    background:{color.disabled}; color:{color.onDisabled}; border-color:{color.line}; border-top-color:{color.line};
+}
+#seedPage QPushButton, #localizationManager QPushButton, #gameBar QPushButton, #updateNotice QPushButton {
+    padding:{space.xs}px {space.sm}px; min-height:{size.compactContent}px;
+}
+#seedPage #seedLibraryLink { color:{color.primary}; background:transparent; border:1px solid transparent; }
+#seedPage #seedLibraryLink:focus { border-color:{color.focus}; }
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit, QPlainTextEdit {
+    color:{color.text}; background:{color.field}; border:1px solid {color.controlLine};
+    border-radius:{size.radius}px; padding:{space.xs}px {space.sm}px;
+    selection-background-color:{color.selection}; selection-color:{color.onSelection};
+}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { min-height:{size.controlContent}px; }
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    border-color:{color.focus};
+}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+    color:{color.onDisabled}; background:{color.disabled}; border-color:{color.line};
+}
+QComboBox::drop-down { width:{space.xl}px; border-left:1px solid {color.line}; }
+QComboBox::down-arrow { image:url({assets.path}/chevron-down.svg); width:12px; height:8px; }
+QComboBox QAbstractItemView {
+    background:{color.field}; color:{color.text};
+    selection-background-color:{color.selection}; selection-color:{color.onSelection};
+}
+#seedPage QComboBox, #seedPage QLineEdit { padding:{space.xxs}px {space.xs}px; min-height:{size.compactContent}px; }
+QCheckBox { spacing:{space.sm}px; }
+QCheckBox::indicator { width:16px; height:16px; border:1px solid {color.controlLine}; background:{color.field}; }
+QCheckBox::indicator:checked { background:{color.primary}; image:url({assets.path}/check.svg); }
+QCheckBox:focus { color:{color.focus}; }
+
+/* Inventory-style data views */
+QTableView, QListWidget {
+    background:{color.field}; alternate-background-color:{color.alternate};
+    border:1px solid {color.line}; border-top:2px solid {color.controlLine};
+    selection-background-color:{color.selection}; selection-color:{color.onSelection};
+}
+QTableView::item { padding:{space.xs}px {space.sm}px; border-bottom:1px solid {color.line}; }
+QListWidget::item { padding:{space.sm}px {space.md}px; border-bottom:1px solid {color.line}; }
+QTableView::item:hover, QListWidget::item:hover { background:{color.hover}; }
+QTableView::item:selected, QListWidget::item:selected { background:{color.selection}; color:{color.onSelection}; }
+QHeaderView::section, QTableCornerButton::section {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {material.woodLight},stop:1 {material.woodDark});
+    color:{color.onPrimary}; font-size:{font.caption}; font-weight:bold;
+    padding:{space.sm}px; border:none; border-right:1px solid {color.shellLine}; border-bottom:2px solid {color.brass};
+}
+#localizationManager QHeaderView::section { padding:{space.xs}px {space.sm}px; }
+QScrollBar:vertical { background:{color.surface}; width:{size.scrollbar}px; margin:0; }
+QScrollBar:horizontal { background:{color.surface}; height:{size.scrollbar}px; margin:0; }
+QScrollBar::handle {
+    background:{color.controlLine}; border:1px solid {color.shellLine}; border-radius:{size.radius}px; margin:{space.xxs}px;
+}
+QScrollBar::handle:vertical { min-height:{space.xl}px; }
+QScrollBar::handle:horizontal { min-width:{space.xl}px; }
+QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }
+QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
+QToolTip { background:{color.shellPanel}; color:{color.onShell}; border:1px solid {color.brass}; padding:{space.sm}px; }
+QProgressBar {
+    background:{color.header}; border:1px solid {color.controlLine}; border-bottom-color:{color.brass};
+    text-align:center; min-height:{size.compactContent}px; color:{color.text};
+}
+QProgressBar::chunk { background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {color.primary},stop:1 {color.primaryHover}); }

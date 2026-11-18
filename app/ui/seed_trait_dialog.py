@@ -1,12 +1,13 @@
 """Searchable starting-trait choices; one rule per trait prevents contradictions."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel,
+    QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from core.seedgen.traits import trait_label, traits, validate_traits
 from .theme import style_table
+from .readable_combo import ReadableComboBox as QComboBox
 
 
 class SeedTraitDialog(QDialog):

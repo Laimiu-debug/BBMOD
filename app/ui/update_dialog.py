@@ -5,7 +5,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
-    QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget)
+    QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
 from core.app_updates import RELEASES_URL
 from core.l10n import VERSION as L10N_VERSION
@@ -51,7 +51,7 @@ class UpdateDialog(QDialog):
         self.checked_at = QLabel()
         self.checked_at.setObjectName('muted')
         root.addWidget(self.checked_at)
-        splitter = QSplitter(Qt.Horizontal)
+        columns = QHBoxLayout()
         left = QWidget()
         column = QVBoxLayout(left)
         column.setContentsMargins(0, 0, 0, 0)
@@ -59,15 +59,13 @@ class UpdateDialog(QDialog):
         self.versions = QListWidget()
         self.versions.setMinimumWidth(170)
         column.addWidget(self.versions)
-        splitter.addWidget(left)
+        columns.addWidget(left, 1)
         self.notes = QTextBrowser()
         self.notes.setOpenExternalLinks(False)
         self.notes.setOpenLinks(False)
         # Release bodies are displayed as plain text: no remote images or executable links.
-        splitter.addWidget(self.notes)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([210, 560])
-        root.addWidget(splitter, 1)
+        columns.addWidget(self.notes, 3)
+        root.addLayout(columns, 1)
         self.progress = QProgressBar()
         root.addWidget(self.progress)
         actions = QHBoxLayout()

@@ -4,14 +4,17 @@ import json
 from PySide6.QtCore import QTimer, QUrl, Qt, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PySide6.QtWidgets import (QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QTextEdit, QVBoxLayout, QWidget)
+    QPushButton, QTextEdit, QVBoxLayout)
 
 from core.site_config import SITE_ORIGIN
 from core.version import VERSION
 from core.support_report import MAX_REPORT_CHARS
+from .active_tabs import WorkspacePage
+from .design_tokens import SPACE
+from .theme import style_button
 
 
-class FeedbackPage(QWidget):
+class FeedbackPage(WorkspacePage):
     support_requested = Signal()
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -25,6 +28,7 @@ class FeedbackPage(QWidget):
         self._limited = False
         self.diagnostic_report = ''
         root = QVBoxLayout(self)
+        root.setSpacing(SPACE['sm'])
         intro = QLabel('遇到问题，或有希望加入的功能，都可以直接告诉我们。无需登录，内容仅管理员可见。')
         intro.setWordWrap(True)
         intro.setObjectName('workspaceHint')
@@ -38,18 +42,23 @@ class FeedbackPage(QWidget):
         self.title = QLineEdit(); self.title.setMaxLength(100)
         self.title.setPlaceholderText('用一句话概括（最多 100 字）')
         self.details = QTextEdit(); self.details.setAcceptRichText(False)
-        self.details.setMinimumHeight(180)
+        self.details.setMinimumHeight(120)
         self.details.setPlaceholderText('使用场景、操作步骤、实际结果和期望结果，最多 5,000 字。')
         self.nickname = QLineEdit(); self.nickname.setMaxLength(40)
         self.contact = QLineEdit(); self.contact.setMaxLength(150)
-        for label, widget in [('类型', self.kind), ('一句话概括', self.title), ('详细说明', self.details),
-                              ('称呼（选填）', self.nickname), ('联系方式（选填）', self.contact)]:
+        for label, widget in [('类型', self.kind), ('一句话概括', self.title), ('详细说明', self.details)]:
             form.addRow(label, widget)
-        form.addRow('软件版本', QLabel(VERSION))
-        root.addWidget(self.box)
+        contact_row = QHBoxLayout()
+        self.nickname.setPlaceholderText('称呼')
+        self.nickname.setAccessibleName('称呼（选填）')
+        self.contact.setPlaceholderText('联系方式')
+        self.contact.setAccessibleName('联系方式（选填）')
+        contact_row.addWidget(self.nickname, 1)
+        contact_row.addWidget(self.contact, 2)
+        form.addRow('选填信息', contact_row)
+        root.addWidget(self.box, 1)
         diagnostic = QPushButton('生成并预览诊断报告…')
         diagnostic.clicked.connect(lambda: self.support_requested.emit())
-        root.addWidget(diagnostic)
         self.report_box = QGroupBox('附带诊断报告')
         report_layout = QHBoxLayout(self.report_box)
         self.report_label = QLabel(); self.report_label.setWordWrap(True)
@@ -60,14 +69,19 @@ class FeedbackPage(QWidget):
         report_layout.addWidget(self.report_label, 1)
         report_layout.addWidget(self.edit_report_button); report_layout.addWidget(self.remove_report_button)
         root.addWidget(self.report_box); self.report_box.hide()
-        hint = QLabel('发送填写内容、软件版本及你确认附带的诊断报告，仅管理员可见。报告可预览修改，存档不会上传。')
+        hint = QLabel(f'将发送填写内容、软件版本 {VERSION} 和已附带的报告。诊断报告可先预览、修改，存档不会上传。')
         hint.setWordWrap(True); hint.setObjectName('workspaceHint'); root.addWidget(hint)
         self.submit_button = QPushButton('提交反馈'); self.submit_button.setObjectName('feedback_submit')
-        self.submit_button.clicked.connect(self.submit); root.addWidget(self.submit_button)
+        self.submit_button.clicked.connect(self.submit)
+        style_button(self.submit_button, 'check', primary=True)
+        actions = QHBoxLayout()
         self.status = QLabel(); self.status.setWordWrap(True); self.status.setTextFormat(Qt.PlainText)
         self.status.setObjectName('workspaceHint')
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        root.addWidget(self.status); root.addStretch()
+        actions.addWidget(diagnostic)
+        actions.addWidget(self.status, 1)
+        actions.addWidget(self.submit_button)
+        root.addLayout(actions)
 
     def attach_report(self, text, title='游戏运行错误报告'):
         if self.reply:

@@ -17,7 +17,7 @@ os.environ['QT_QPA_PLATFORM'] = 'windows' if os.name == 'nt' else 'offscreen'
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QAbstractButton, QCheckBox, QComboBox, QLineEdit, QSpinBox, QTableWidget
+from PySide6.QtWidgets import QApplication, QAbstractButton, QCheckBox, QComboBox, QLineEdit, QScrollArea, QSpinBox, QTableWidget
 from core.appearance import Appearance
 from core.settings import Settings
 from ui.main_window import MainWindow, apply_dark_palette
@@ -34,7 +34,13 @@ def ready(window):
 
 
 def reachable(scroll, widget):
-    scroll.ensureWidgetVisible(widget, 4, 4)
+    container = widget.parentWidget()
+    while container is not None:
+        if isinstance(container, QScrollArea):
+            container.ensureWidgetVisible(widget, 4, 4)
+        if container is scroll:
+            break
+        container = container.parentWidget()
     QTest.qWait(40)
     assert widget.isVisible()
     assert widget.visibleRegion().contains(widget.rect().adjusted(2, 2, -2, -2)), (widget.objectName(), widget.size().toTuple(), scroll.size().toTuple())
@@ -156,9 +162,10 @@ def main():
                     seed=window.seedgen
                     seed.sections.setCurrentIndex(0)
                     seed.mode_combo.setCurrentText('只找红装')
-                    seed.weapon_filter.kind.setCurrentIndex(1)
-                    important=[seed.weapon_filter.kind,seed.weapon_filter.weapon,seed.weapon_filter.count,
-                               seed.weapon_filter.damage,seed.weapon_filter.penetration,seed.start_btn]
+                    seed.weapon_filter.weapons_enabled.setChecked(True)
+                    rules = seed.weapon_filter
+                    important=[rules.weapons_enabled, rules.add, rules.edit_buttons[0],
+                               rules.total, rules.match, seed.start_btn]
                 elif index==4:
                     important=[page.family,page.size,page.reset_button,page.apply_button]
                 elif index==5:
@@ -186,6 +193,7 @@ def main():
                 if index == 3:
                     seed.sections.setCurrentIndex(1)
                     seed.preview_btn.setChecked(True)
+                    seed.archive_panel.setCurrentIndex(1)
                     QTest.qWait(60)
                     for widget in [seed.publish_btn, seed.publish_all_btn, seed.cancel_share_btn, seed.copy_codes_btn,
                                    seed.library_search, seed.library_view, seed.delete_btn, seed.preview_btn, seed.export_btn]:

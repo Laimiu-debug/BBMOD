@@ -1,6 +1,16 @@
 """Tab workspaces whose hidden pages do not reserve screen space."""
 from PySide6.QtCore import QEvent, QSize
-from PySide6.QtWidgets import QStyle, QTabWidget
+from PySide6.QtWidgets import QStyle, QTabWidget, QWidget
+
+
+class WorkspacePage(QWidget):
+    """Allow expanding lists and editors to yield space before the page scrolls."""
+
+    def heightForWidth(self, width):
+        layout = self.layout()
+        if layout is None or not layout.hasHeightForWidth():
+            return super().heightForWidth(width)
+        return max(self.minimumSizeHint().height(), layout.totalMinimumHeightForWidth(width))
 
 
 class ActivePageTabs(QTabWidget):
@@ -59,8 +69,7 @@ class ActivePageTabs(QTabWidget):
             return -1
         frame, bar = self._chrome()
         layout = page.layout()
-        # Tables and splitters may prefer a large height; only their minimum
-        # is required to keep the page usable inside a resizable viewport.
+        # A table's preferred height can exceed the entire viewport.
         height = (layout.totalMinimumHeightForWidth(max(0, width - frame))
                   if layout is not None and layout.hasHeightForWidth() else -1)
         return max(page.minimumSizeHint().height(), page.minimumHeight(), height) + bar.height() + frame

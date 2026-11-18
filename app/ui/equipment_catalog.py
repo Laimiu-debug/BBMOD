@@ -1,13 +1,13 @@
 """Searchable offline equipment table, available without a game or reader MOD."""
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget,
+    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget,
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget)
 
-from core.equipment_catalog import GROUPS, RARITIES, attributes, detail_html, load_equipment, load_equipment_icons, matches
-from core.paths import resource_path
-from .theme import icon, style_button, style_table
+from core.equipment_catalog import GROUPS, RARITIES, attributes, detail_html, load_equipment, matches
+from .equipment_art import artwork, item_icon
+from .design_tokens import SPACE
+from .theme import style_button, style_table
 
 
 class StatCell(QTableWidgetItem):
@@ -27,19 +27,19 @@ class EquipmentCatalog(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName('equipmentCatalog')
-        self.setStyleSheet('#equipmentCatalog QLabel#workspaceHint { color:#625033; }')
         document = load_equipment()
         self.game_version, self.items = document['game_version'], document['items']
-        self.artwork = load_equipment_icons()['items']
-        self.icons = {key: QIcon(str(resource_path('assets/equipment/' + art['small'])))
-                      if art.get('small') else icon('book', '#958467', 40)
-                      for key, art in self.artwork.items()}
+        self.artwork = artwork()
+        self.icons = {key: item_icon(key) for key in self.artwork}
         self.stats = {key: attributes(item) for key, item in self.items.items()}
         self._dialog = None
         root = QVBoxLayout(self)
         hint = QLabel('红装按基础类型或外观列出，品质单独标注；游戏中的具体名称会随机生成。双击可查看基础属性、名称示例和随机范围。')
         hint.setObjectName('workspaceHint'); hint.setWordWrap(True); root.addWidget(hint)
-        filters = QHBoxLayout()
+        kit = QFrame()
+        kit.setObjectName('pageToolbar')
+        filters = QHBoxLayout(kit)
+        filters.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
         self.search = QLineEdit(); self.search.setPlaceholderText('搜索装备类型 / 名称片段 / 英文名')
         self.search.setClearButtonEnabled(True); self.search.setAccessibleName('搜索装备')
         self.group = QComboBox(); self.group.addItem('全部类型', '')
@@ -50,7 +50,7 @@ class EquipmentCatalog(QWidget):
         self.rarity.setAccessibleName('装备品质')
         self.reset = QPushButton('重置'); self.reset.clicked.connect(self.reset_filters)
         filters.addWidget(self.search, 1); filters.addWidget(self.group); filters.addWidget(self.rarity); filters.addWidget(self.reset)
-        root.addLayout(filters)
+        root.addWidget(kit)
         self.table = QTableWidget(0, 10)
         self.table.setHorizontalHeaderLabels(['装备名称 / 基础类型', '类型', '品质', '伤害', '破甲效率', '穿甲效率', '护甲 / 耐久', '疲劳负担', '近战防御', '远程防御'])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)

@@ -5,6 +5,12 @@ from PySide6.QtWidgets import QComboBox
 
 
 class ReadableComboBox(QComboBox):
+    def wheelEvent(self, event):
+        if self.view().isVisible():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
     def showPopup(self):
         screen = self.screen() or QGuiApplication.primaryScreen()
         available = screen.availableGeometry() if screen else None

@@ -4,8 +4,9 @@ import time
 
 from PySide6.QtCore import Qt, QTimer, QSize, QPoint, QRect
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QPixmap, QColor, QPen, QKeySequence
-from PySide6.QtWidgets import (QCheckBox, QFrame, QKeySequenceEdit, QSlider, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QFrame, QKeySequenceEdit, QGroupBox, QHBoxLayout, QLabel,
     QPushButton, QScrollArea, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+from .filter_controls import FilterSpinBox
 
 from core.paths import resource_path
 from core.game import find_log_write_paths
@@ -15,11 +16,31 @@ from .global_hotkey import DEFAULT, GlobalHotkey
 from .game_foreground import GameForeground
 from .equipment_catalog import EquipmentCatalog
 from .workers import Worker
+from .design_tokens import COLOR
 from .theme import style_button
 
 
+def _sheet_colors():
+    return {
+        'ink': COLOR['onShell'],
+        'title': COLOR['brass'],
+        'muted': COLOR['onShellMuted'],
+        'value': COLOR['onPrimary'],
+        'meter': COLOR['brass'],
+        'meterTrack': COLOR['shellHover'],
+        'panel': COLOR['shellPanel'],
+        'rim': COLOR['shellLine'],
+        'edge': COLOR['shellPanel'],
+        'rivet': COLOR['brass'],
+        'rivetEdge': COLOR['shellPanel'],
+    }
+
+
 def result_html(result, compact=False):
-    css = '<style>body{color:#e8d9b6;} h2{color:#e6b079;margin:6px 0;} p{margin:8px 0;} .muted{color:#c7b38e;} th{color:#c7b38e;font-weight:normal;} .value{font-size:125%;font-weight:bold;color:#fff0c6;}</style>'
+    palette = _sheet_colors()
+    css = (f"<style>body{{color:{palette['ink']};}} h2{{color:{palette['title']};margin:6px 0;}} "
+           f"p{{margin:8px 0;}} .muted{{color:{palette['muted']};}} th{{color:{palette['muted']};font-weight:normal;}} "
+           f".value{{font-size:125%;font-weight:bold;color:{palette['value']};}}</style>")
     if not result:
         crest = resource_path('assets/crest-painted.png').as_uri()
         return css + ('<p align="center"><img src="' + crest + '" width="56" height="56"></p>'
@@ -44,8 +65,8 @@ def result_html(result, compact=False):
             meter = ''
             if score is not None:
                 score = max(0, min(100, score))
-                cells = (f'<td width="{score}%" bgcolor="#a59962" style="font-size:2px;">&nbsp;</td>' if score else '')
-                cells += (f'<td width="{100-score}%" bgcolor="#4d4233" style="font-size:2px;">&nbsp;</td>' if score < 100 else '')
+                cells = (f'<td width="{score}%" bgcolor="{palette["meter"]}" style="font-size:2px;">&nbsp;</td>' if score else '')
+                cells += (f'<td width="{100-score}%" bgcolor="{palette["meterTrack"]}" style="font-size:2px;">&nbsp;</td>' if score < 100 else '')
                 meter = '<table width="100%" height="5" cellspacing="0" cellpadding="0"><tr>' + cells + '</tr></table>'
             text += ('<tr><td>' + escape(row['label']) + '<br><span class="value">' + escape(row['value']) + '</span></td><td>'
                      + escape(row['range']) + '<br><span class="muted">' + escape(quality) + '</span>' + meter + '</td></tr>')
@@ -67,23 +88,26 @@ class EquipmentSheet(QWidget):
         self.background_opacity = 1.0
         self.leather = QPixmap(str(resource_path('assets/game-ui/dialog_panel_01.png')))
         self.setObjectName('equipmentSheet')
-        self.setStyleSheet('#equipmentSheet{background:transparent;} '
-            '#equipmentSheet QTextBrowser {background:transparent;color:#e8d9b6;border:none;padding:0;} '
-            '#equipmentSheet QLabel {background:transparent;color:#c7b38e;}')
+        palette = _sheet_colors()
+        self.setStyleSheet(
+            '#equipmentSheet{background:transparent;} '
+            f"#equipmentSheet QTextBrowser {{background:transparent;color:{palette['ink']};border:none;padding:0;}} "
+            f"#equipmentSheet QLabel {{background:transparent;color:{palette['muted']};}}")
 
     def sizeHint(self):
         return QSize(820, 540)
 
     def paintEvent(self, event):
+        palette = _sheet_colors()
         painter = QPainter(self)
         painter.setOpacity(self.background_opacity)
-        painter.fillRect(self.rect(), QColor('#211c16'))
+        painter.fillRect(self.rect(), QColor(palette['panel']))
         painter.drawPixmap(self.rect().adjusted(5, 5, -5, -5), self.leather)
-        painter.setPen(QPen(QColor('#777064'), 2)); painter.drawRect(self.rect().adjusted(1, 1, -2, -2))
-        painter.setPen(QPen(QColor('#171714'), 1)); painter.drawRect(self.rect().adjusted(4, 4, -5, -5))
+        painter.setPen(QPen(QColor(palette['rim']), 2)); painter.drawRect(self.rect().adjusted(1, 1, -2, -2))
+        painter.setPen(QPen(QColor(palette['edge']), 1)); painter.drawRect(self.rect().adjusted(4, 4, -5, -5))
         for x in (9, self.width() - 10):
             for y in (9, self.height() - 10):
-                painter.setBrush(QColor('#84745b')); painter.setPen(QColor('#28241f')); painter.drawEllipse(x-2, y-2, 4, 4)
+                painter.setBrush(QColor(palette['rivet'])); painter.setPen(QColor(palette['rivetEdge'])); painter.drawEllipse(x-2, y-2, 4, 4)
         painter.end()
 
 
@@ -188,7 +212,6 @@ class InspectorPage(QWidget):
         self.sections.addTab(self.catalog_page, '装备表格')
         appraisal = QWidget()
         appraisal.setObjectName('equipmentAppraisal')
-        appraisal.setStyleSheet('#equipmentAppraisal QLabel#workspaceHint { color:#625033; }')
         scroll = QScrollArea(); scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidgetResizable(True); scroll.setWidget(appraisal)
         self.sections.addTab(scroll, '装备鉴定')
@@ -217,11 +240,18 @@ class InspectorPage(QWidget):
         self.open_button = QPushButton(); self.open_button.clicked.connect(self.toggle_overlay)
         layout.addLayout(row)
         self.key_status = QLabel(); self.key_status.setWordWrap(True); layout.addWidget(self.key_status)
-        self.opacity = QSlider(Qt.Horizontal); self.opacity.setRange(50, 100)
+        self.opacity = FilterSpinBox()
+        self.opacity.setRange(50, 100)
+        self.opacity.setSuffix(' %')
+        self.opacity.setAccessibleName('背景不透明度')
         value = self.preferences.get('opacity', 90)
         self.opacity.setValue(value if type(value) is int else 90)
-        self.opacity_label = QLabel()
-        opacity_row = QHBoxLayout(); opacity_row.addWidget(self.opacity_label); opacity_row.addWidget(self.opacity, 1)
+        self.opacity_label = QLabel('背景不透明度')
+        self.opacity_label.setBuddy(self.opacity)
+        opacity_row = QHBoxLayout()
+        opacity_row.addWidget(self.opacity_label)
+        opacity_row.addWidget(self.opacity)
+        opacity_row.addStretch()
         layout.addLayout(opacity_row)
         self.opacity.valueChanged.connect(self.apply_opacity)
         self.apply_opacity(save=False)
@@ -284,7 +314,6 @@ class InspectorPage(QWidget):
         value = self.opacity.value()
         self.overlay.background_opacity = value / 100
         self.overlay.update()
-        self.opacity_label.setText(f'背景不透明度 {value}%')
         if save:
             self.preferences['opacity'] = value
             self.save_preferences()

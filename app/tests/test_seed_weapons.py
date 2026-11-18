@@ -1,12 +1,13 @@
 import re
+import json
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QFrame, QLayout, QScrollArea
 
 from core.item_inspector import catalog
 from core.paths import resource_path
@@ -153,21 +154,21 @@ def test_ui_selection_reaches_all_red_loot_modes_and_survives_reopen(tmp_path):
     page.rule_mode.setCurrentIndex(page.rule_mode.findData('traits'))  # Empty inactive trait rule must not block loot.
     assert not page.filter_tabs.isTabEnabled(0) and not page.filter_tabs.isTabEnabled(1)
     filt = page.weapon_filter
-    row = filt.rows[0]
-    for identifier, label in NAMED_WEAPONS.items():
-        assert row.weapon.itemText(row.weapon.findData(identifier)) == label
     filt.weapons_enabled.setFocus()
     QTest.keyClick(filt.weapons_enabled, Qt.Key_Space)
-    assert filt.weapons_enabled.isChecked() and filt.table.isVisible()
-    row.weapon.setCurrentIndex(row.weapon.findData('weapon.named_javelin'))
-    row.count.setValue(2)
-    row.damage.setValue(75)
-    row.penetration.setValue(75)
-    row.score.setValue(90)
-    row.quality.setValue(80)
+    assert filt.weapons_enabled.isChecked() and filt.rules_panel.isVisible()
+    filt.edit_buttons[0].click()
+    editor = filt.editor
+    for identifier, label in NAMED_WEAPONS.items():
+        assert editor.weapon.itemText(editor.weapon.findData(identifier)) == label
+    editor.weapon.setCurrentIndex(editor.weapon.findData('weapon.named_javelin'))
+    for key, value in dict(count=2, damage=75, penetration=75, score=90, quality=80).items():
+        editor.fields[key].setText(str(value))
+    editor.save.click()
     filt.add.click()
-    row2 = filt.rows[1]
-    row2.weapon.setCurrentIndex(row2.weapon.findData('weapon.named_greatsword'))
+    editor = filt.editor
+    editor.weapon.setCurrentIndex(editor.weapon.findData('weapon.named_greatsword'))
+    editor.save.click()
     requirements = [WeaponRequirement('weapon.named_javelin', 2, 75, 75, 90, 80),
                     WeaponRequirement('weapon.named_greatsword')]
     cfg = page._current_config()
@@ -192,7 +193,8 @@ def test_ui_selection_reaches_all_red_loot_modes_and_survives_reopen(tmp_path):
     reopened.weapon_filter.total_enabled.setChecked(False)
     reopened.weapon_filter.match.setCurrentIndex(1)
     assert reopened._current_config().lair_conditions == [weapon_filter_condition(requirements, match='any')]
-    reopened.weapon_filter.rows[1].remove.click()
+    reopened.weapon_filter.edit_buttons[1].click()
+    reopened.weapon_filter.editor.remove.click()
     assert len(reopened.weapon_filter.rows) == 1
     assert reopened._current_config().lair_conditions == [weapon_filter_condition(requirements[:1], match='any')]
     reopened.close()
@@ -209,6 +211,157 @@ def test_unknown_saved_values_fall_back_without_emitting_custom_script(tmp_path)
     page.mode_combo.setCurrentText('只找红装')
     assert page._current_config().lair_conditions == [weapon_filter_condition([WeaponRequirement()])]
     page.close()
+
+
+@pytest.fixture
+def weapon_ui(tmp_path):
+    from ui.theme import apply_theme
+    app = QApplication.instance() or QApplication([])
+    apply_theme(app, {'font_size': 12})
+    settings = Settings.__new__(Settings)
+    settings.path = tmp_path / 'settings.json'
+    choices = list(NAMED_WEAPONS)[:8]
+    settings.data = {'seed_lair_filter': {'version': 2, 'weapons_enabled': True,
+        'rows': [dict(weapon=weapon, count=n + 1) for n, weapon in enumerate(choices)]}}
+    page = SeedGenPage(SimpleNamespace(game=None, settings=settings))
+    page.mode_combo.setCurrentText('只找红装')
+    page.layout().setContentsMargins(0, 0, 0, 0)
+    page.layout().setSizeConstraint(QLayout.SetMinimumSize)
+    scroll = QScrollArea()
+    scroll.setObjectName('pageScroll')
+    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(page)
+    yield app, page, scroll
+    page.map_preview.shutdown()
+    scroll.close()
+    app.processEvents()
+
+
+def click_at_window(widget):
+    """Send the click to the window, so clipped/overlapping controls fail."""
+    window = widget.window()
+    point = widget.mapTo(window, widget.rect().center())
+    assert window.childAt(point) is widget
+    QTest.mouseClick(window.windowHandle(), Qt.LeftButton, pos=point)
+    QApplication.processEvents()
+
+
+@pytest.mark.parametrize('width,height,font_size', [(1280, 840, 12), (840, 620, 12), (840, 620, 18)])
+def test_second_and_eighth_rules_have_reachable_independent_editors(weapon_ui, width, height, font_size):
+    from ui.theme import apply_theme
+    from ui.design_tokens import SIZE
+    from ui.seed_weapon_filter import SeedWeaponFilter
+    app, page, scroll = weapon_ui
+    filt = page.weapon_filter
+    apply_theme(app, {'font_size': font_size})
+    scroll.resize(width, height)
+    scroll.show()
+    QTest.qWait(60)
+    assert scroll.horizontalScrollBar().maximum() == 0
+    assert not filt.previous.isEnabled() and filt.next.isEnabled()
+    for index in (1, 7):
+        while filt.page < index // filt.page_size:
+            page.expedition_scroll.ensureWidgetVisible(filt.next)
+            click_at_window(filt.next)
+        if index == 7:
+            assert not filt.next.isEnabled()
+        edit = filt.edit_buttons[index % filt.page_size]
+        page.expedition_scroll.ensureWidgetVisible(edit)
+        assert edit.height() >= SIZE['controlTarget']
+        before = list(filt.rows)
+        click_at_window(edit)
+        dialog = filt.editor
+        assert dialog.weapon.currentData() == before[index].weapon
+        for key, value in dict(count=12, damage=0, penetration=100, score=76, quality=83).items():
+            field = dialog.fields[key]
+            click_at_window(field)
+            field.selectAll()
+            QTest.keyClicks(field, str(value))
+        assert before == filt.rows
+        click_at_window(dialog.save)
+        expected = WeaponRequirement(before[index].weapon, 12, 0, 100, 76, 83)
+        assert filt.rows == [expected if n == index else rule for n, rule in enumerate(before)]
+        assert filt.conditions() == [weapon_filter_condition(filt.rows, 20)]
+        persisted = Settings.__new__(Settings)
+        persisted.path = page.ctx.settings.path
+        persisted.load()
+        assert SeedWeaponFilter(persisted).rows == filt.rows
+
+
+@pytest.mark.parametrize('focused', [False, True])
+def test_ui_wheel_never_changes_committed_conditions_or_draft(weapon_ui, focused):
+    app, page, scroll = weapon_ui
+    filt = page.weapon_filter
+    scroll.resize(840, 420)
+    scroll.show()
+    QTest.qWait(60)
+    expected = list(filt.rows)
+    saved = json.dumps(page.ctx.settings.get('seed_lair_filter'), sort_keys=True)
+    for field in (filt.total, filt.match, filt.edit_buttons[0]):
+        scroll.ensureWidgetVisible(field)
+        if focused:
+            field.setFocus()
+        else:
+            filt.weapons_enabled.setFocus()
+        app.processEvents()
+        for modifier in (Qt.NoModifier, Qt.ControlModifier):
+            QTest.wheelEvent(scroll.windowHandle(), field.mapTo(scroll, field.rect().center()),
+                             QPoint(0, -120), stateKey=modifier)
+            app.processEvents()
+    filt.edit_buttons[0].click()
+    dialog = filt.editor
+    for widget in (dialog.weapon, *dialog.fields.values()):
+        if focused:
+            widget.setFocus()
+        else:
+            dialog.cancel.setFocus()
+        for modifier in (Qt.NoModifier, Qt.ControlModifier):
+            QTest.wheelEvent(dialog.windowHandle(), widget.mapTo(dialog, widget.rect().center()),
+                             QPoint(0, -120), stateKey=modifier)
+    assert dialog.weapon.currentData() == expected[0].weapon
+    assert dialog.fields['count'].text() == '1' and not dialog.fields['damage'].text()
+    dialog.cancel.click()
+    assert filt.rows == expected and filt.total.value() == 20 and filt.match.currentData() == 'all'
+    assert json.dumps(page.ctx.settings.get('seed_lair_filter'), sort_keys=True) == saved
+
+
+def test_popup_keyboard_cancel_and_invalid_count(weapon_ui):
+    app, page, scroll = weapon_ui
+    filt = page.weapon_filter
+    scroll.resize(840, 620)
+    scroll.show()
+    app.processEvents()
+    before = list(filt.rows)
+    filt.add.click()
+    dialog = filt.editor
+    combo = dialog.weapon
+    combo.showPopup()
+    assert combo.view().isVisible()
+    QTest.keyClick(combo.view(), Qt.Key_End)
+    QTest.keyClick(combo.view(), Qt.Key_Return)
+    assert combo.currentIndex() == combo.count() - 1
+    dialog.fields['count'].clear()
+    dialog.save.click()
+    assert dialog.isVisible() and dialog.error.isVisible() and filt.rows == before
+    QTest.keyClick(dialog, Qt.Key_Escape)
+    assert filt.editor is None and filt.rows == before
+    filt.edit_buttons[1].click()
+    filt.editor.fields['quality'].setText('65')
+    filt.editor.cancel.click()
+    assert filt.rows == before
+    filt.add.click()
+    dialog = filt.editor
+    dialog.fields['count'].setText('200')
+    dialog.resize(dialog.width(), 320)
+    app.processEvents()
+    dialog.scroll.ensureWidgetVisible(dialog.fields['quality'])
+    assert dialog.scroll.verticalScrollBar().maximum() > 0
+    assert dialog.childAt(dialog.save.mapTo(dialog, dialog.save.rect().center())) is dialog.save
+    click_at_window(dialog.save)
+    assert filt.rows[-1] == WeaponRequirement(count=200) and len(filt.rows) == len(before) + 1
+    last_page = (len(filt.rows) - 1) // filt.page_size + 1
+    assert filt.page_label.text() == f'{last_page} / {last_page}'
 
 
 def test_result_names_and_affix_rolls_are_kept_separate_from_final_weapon_stats():

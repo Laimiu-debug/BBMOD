@@ -8,46 +8,19 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from core import l10n
 from core.l10n_tokens import validate_translation
 from core.place_names import load_policy, original_names
+from .active_tabs import ActivePageTabs, WorkspacePage
 from .app_context import AppContext
 from .workers import Worker, track
 from .theme import GREEN, MUTED, style_button, style_table
 from .localization_manager import LocalizationManager
 
 
-class WorkshopTabs(QTabWidget):
-    """The hidden translation editor must not push management actions offscreen."""
-
-    def __init__(self):
-        super().__init__()
-        self.currentChanged.connect(self.updateGeometry)
-
-    def minimumSizeHint(self):
-        size = super().minimumSizeHint()
-        if self.currentWidget() is not None:
-            heights = [self.widget(i).minimumSizeHint().height() for i in range(self.count())]
-            chrome = max(0, size.height() - max(heights))
-            size.setHeight(self.currentWidget().minimumSizeHint().height() + chrome)
-        return size
-
-    def heightForWidth(self, width):
-        page = self.currentWidget()
-        if page is None:
-            return super().heightForWidth(width)
-        # QTabWidget normally uses the largest height-for-width of every tab.
-        # Keep the active controls' font-aware preferred heights; the management
-        # table has its own smaller minimum and can scroll independently.
-        minimum = self.minimumSizeHint()
-        chrome = minimum.height() - page.minimumSizeHint().height()
-        page_height = page.layout().totalHeightForWidth(max(0, width - 4))
-        return max(minimum.height(), page_height + chrome)
-
-
-class L10nPage(QWidget):
+class L10nPage(WorkspacePage):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
@@ -61,7 +34,7 @@ class L10nPage(QWidget):
         self._page_size = 200
         self._rows = []
         shell = QVBoxLayout(self)
-        self.sections = WorkshopTabs()
+        self.sections = ActivePageTabs()
         self.management = LocalizationManager(ctx, self.open_editor)
         self.ctx.game_session.changed.connect(lambda: self._set_busy(self._busy))
         self.sections.addTab(self.management, '当前汉化与切换')

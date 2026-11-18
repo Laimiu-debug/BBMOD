@@ -1,11 +1,12 @@
 """Total stars and per-attribute talent positions for the same brother."""
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
-    QPushButton, QSpinBox, QVBoxLayout,
+    QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
 )
 
 from core.seedgen.config_emitter import ATTRIBUTES
 from core.seedgen.stars import validate_star_filters
+from .filter_controls import FilterSpinBox
+from .readable_combo import ReadableComboBox as QComboBox
 
 
 class SeedStarDialog(QDialog):
@@ -23,7 +24,7 @@ class SeedStarDialog(QDialog):
         self.total_mode = QComboBox()
         for title, key in (('不限', 'any'), ('至少', 'min'), ('恰好', 'exact')):
             self.total_mode.addItem(title, key)
-        self.total = QSpinBox()
+        self.total = FilterSpinBox()
         self.total.setRange(0, 24)
         self.total.setSuffix(' 星')
         self.total.setValue(total_min)

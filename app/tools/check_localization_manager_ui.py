@@ -145,6 +145,12 @@ def main():
                     session.observe(True)
                 elif state == 'exited':
                     session.observe(False)
+                    # Crash-report collection briefly locks the launcher after an owned exit.
+                    idle_deadline = time.monotonic() + 20
+                    while session.occupied:
+                        app.processEvents()
+                        assert time.monotonic() < idle_deadline
+                        time.sleep(0.01)
                 for width, height in ((1360, 880), (1080, 720)):
                     window.resize(width, height)
                     QTest.qWait(80)

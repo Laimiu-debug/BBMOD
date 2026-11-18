@@ -1,165 +1,280 @@
-"""Independent total count and multiple named-weapon requirements."""
+"""Named-loot rules. The list displays committed rules; the dialog owns its draft."""
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
-    QCheckBox, QCompleter, QDialog, QDialogButtonBox, QHeaderView,
-    QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSpinBox, QTableWidget,
-    QVBoxLayout, QWidget,
+    QCheckBox, QCompleter, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
+    QLabel, QLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
+    QStyle, QVBoxLayout, QWidget,
 )
 
+from core.item_inspector import catalog
 from core.seedgen.weapon_rating import RATING_EXPLANATION
 from core.seedgen.weapons import WEAPON_CHOICES, WeaponRequirement, weapon_filter_condition
-from .readable_combo import ReadableComboBox as QComboBox
+from .design_tokens import SIZE, SPACE
+from .equipment_art import item_icon
+from .filter_controls import FilterSpinBox
+from .readable_combo import ReadableComboBox
 
 
-def number(low, high, value, name, suffix=''):
-    widget = QSpinBox()
-    widget.setObjectName(name)
-    widget.setRange(low, high)
-    widget.setValue(value)
-    widget.setSuffix(suffix)
-    return widget
+THRESHOLDS = (
+    ('damage', '伤害品质', '%'), ('penetration', '穿甲品质', '%'),
+    ('score', '实用评分', '分'), ('quality', '词条平均品质', '%'),
+)
+RULE_LIMIT = 20
+WEAPON_ART = {key: item['source'] for key, item in catalog().items() if key in WEAPON_CHOICES}
 
 
-class WeaponFilterRow:
-    def __init__(self, values, changed):
-        self.weapon = QComboBox()
-        self.weapon.setObjectName('named_weapon')
+class WeaponThumbnail(QLabel):
+    def __init__(self, weapon, size):
+        super().__init__()
+        self.size_px = size
+        self.setFixedSize(size + 2 * SPACE['xs'], size + 2 * SPACE['xs'])
+        self.setObjectName('inventorySlot')
+        self.setAlignment(Qt.AlignCenter)
+        self.set_weapon(weapon)
+
+    def set_weapon(self, weapon):
+        self.setPixmap(item_icon(WEAPON_ART.get(weapon), 'swords').pixmap(self.size_px, self.size_px))
+
+
+def stored_rule(value):
+    value = value if isinstance(value, dict) else {}
+    weapon = value.get('weapon')
+    count = value.get('count')
+    thresholds = {}
+    for key, _, _ in THRESHOLDS:
+        number = value.get(key)
+        thresholds[key] = number if type(number) is int and 0 <= number <= 100 else None
+    return WeaponRequirement(weapon if isinstance(weapon, str) and weapon in WEAPON_CHOICES else 'weapon',
+                             count if type(count) is int and 1 <= count <= 200 else 1, **thresholds)
+
+
+def summary(rule):
+    limits = [f'{label} ≥{getattr(rule, key)}{unit}' for key, label, unit in THRESHOLDS
+              if getattr(rule, key) is not None]
+    return '  ·  '.join(limits) if limits else '属性不限'
+
+
+class WeaponRequirementDialog(QDialog):
+    Removed = 2
+
+    def __init__(self, rule, index, can_remove, parent):
+        super().__init__(parent)
+        self.setWindowTitle('添加武器条件' if index is None else f'编辑第 {index + 1} 条武器条件')
+        self.result_rule = None
+        root = QVBoxLayout(self)
+        root.setContentsMargins(*[SPACE['lg']] * 4)
+        root.setSpacing(SPACE['md'])
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSizeConstraint(QLayout.SetMinimumSize)
+        layout.setSpacing(SPACE['md'])
+        self.weapon = ReadableComboBox()
         self.weapon.setEditable(True)
-        self.weapon.setInsertPolicy(QComboBox.NoInsert)
-        for key, label in WEAPON_CHOICES.items():
-            self.weapon.addItem(label, key)
+        self.weapon.setInsertPolicy(ReadableComboBox.NoInsert)
+        for key, name in WEAPON_CHOICES.items():
+            self.weapon.addItem(name, key)
         self.weapon.completer().setCompletionMode(QCompleter.PopupCompletion)
         self.weapon.completer().setFilterMode(Qt.MatchContains)
         self.weapon.completer().setCaseSensitivity(Qt.CaseInsensitive)
-        self.weapon.setToolTip('可输入名称搜索；请从列表选择一种武器或武器类别。')
-        self.count = number(1, 200, 1, 'named_weapon_count')
-        self.damage = number(-1, 100, -1, 'named_damage_roll', '%')
-        self.penetration = number(-1, 100, -1, 'named_penetration_roll', '%')
-        self.score = number(-1, 100, -1, 'named_weapon_score')
-        self.quality = number(-1, 100, -1, 'named_weapon_quality', '%')
-        self.remove = QPushButton('移除')
-        self.remove.setObjectName('remove_weapon_requirement')
-        self.weapon.setAccessibleName('武器类型')
-        self.count.setAccessibleName('武器至少件数')
-        for widget, label in ((self.damage, '伤害品质至少'), (self.penetration, '穿甲品质至少'),
-                              (self.score, '实用词条评分至少'), (self.quality, 'roll 品质至少')):
-            widget.setSpecialValueText('不限')
-            widget.setAccessibleName(label)
-        for widget in (self.damage, self.penetration):
-            widget.setToolTip('0% 也要求抽中该词条；不限则不要求。100% 为该词条的满随机值。')
-        self.score.setToolTip('伤穿优先 v1，0–100 分；与本行伤害、穿甲和 roll 门槛由同一件武器同时满足。详见评分说明。')
-        self.quality.setToolTip('已抽中两条词条的品质平均值；疲劳减负越多越好。记录不足的武器不通过评分门槛。')
-        values = values if isinstance(values, dict) else {}
-        index = self.weapon.findData(values.get('weapon'))
-        if index >= 0:
-            self.weapon.setCurrentIndex(index)
-        for key in ('count', 'damage', 'penetration', 'score', 'quality'):
-            widget, value = getattr(self, key), values.get(key)
-            if type(value) is int and widget.minimum() <= value <= widget.maximum():
-                widget.setValue(value)
-            widget.valueChanged.connect(changed)
-        self.weapon.currentIndexChanged.connect(changed)
-        self.weapon.lineEdit().editingFinished.connect(changed)
+        self.weapon.setCurrentIndex(self.weapon.findData(rule.weapon))
+        self.weapon.lineEdit().setPlaceholderText('输入名称搜索武器')
+        self.weapon.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        header = QFrame()
+        header.setObjectName('ruleEditorBanner')
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['md'], SPACE['xs'])
+        thumbnail = WeaponThumbnail(rule.weapon, SIZE['editorIcon'])
+        self.weapon.currentIndexChanged.connect(lambda: thumbnail.set_weapon(self.weapon.currentData()))
+        header_layout.addWidget(thumbnail)
+        heading = QLabel('新增武器条件' if index is None else f'武器条件 · 第 {index + 1} 条')
+        heading.setObjectName('bannerHeading')
+        header_layout.addWidget(heading, 1)
+        layout.addWidget(header)
+        primary = QGridLayout()
+        primary.setHorizontalSpacing(SPACE['lg'])
+        primary.setVerticalSpacing(SPACE['xs'])
+        primary.setColumnStretch(0, 3)
+        primary.setColumnStretch(1, 1)
+        self.fields = {}
+        self.add_field(primary, 0, 0, '武器类型', self.weapon)
+        self.add_field(primary, 0, 1, '至少件数', self.numeric('count', rule.count, 1, 200))
+        layout.addLayout(primary)
+        heading = QLabel('属性下限')
+        heading.setObjectName('sectionHeading')
+        layout.addWidget(heading)
+        secondary = QGridLayout()
+        secondary.setHorizontalSpacing(SPACE['lg'])
+        secondary.setVerticalSpacing(SPACE['xs'])
+        for pos, (key, label, unit) in enumerate(THRESHOLDS):
+            field = self.numeric(key, getattr(rule, key), 0, 100)
+            self.add_field(secondary, (pos // 2) * 3, pos % 2, f'{label}（{unit}）', field)
+        secondary.setRowMinimumHeight(2, SPACE['sm'])
+        layout.addLayout(secondary)
+        explanation = QLabel('留空表示不限。伤害或穿甲填 0，表示必须带有该词条。')
+        explanation.setObjectName('muted')
+        explanation.setWordWrap(True)
+        layout.addWidget(explanation)
+        self.error = QLabel()
+        self.error.setObjectName('formError')
+        self.error.setWordWrap(True)
+        self.error.hide()
+        layout.addWidget(self.error)
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName('ruleEditorScroll')
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setWidget(body)
+        root.addWidget(self.scroll, 1)
+        actions = QHBoxLayout()
+        self.remove = QPushButton('移除此条')
+        self.remove.setObjectName('removeRule')
+        self.remove.setVisible(can_remove)
+        self.remove.setAutoDefault(False)
+        self.remove.clicked.connect(lambda: self.done(self.Removed))
+        actions.addWidget(self.remove)
+        actions.addStretch()
+        self.cancel = QPushButton('取消')
+        self.cancel.setAutoDefault(False)
+        self.cancel.clicked.connect(self.reject)
+        actions.addWidget(self.cancel)
+        self.save = QPushButton('添加条件' if index is None else '保存修改')
+        self.save.setProperty('primary', True)
+        self.save.setDefault(True)
+        self.save.clicked.connect(self.accept)
+        actions.addWidget(self.save)
+        root.addLayout(actions)
+        frame = self.style().pixelMetric(QStyle.PM_MdiSubWindowFrameWidth)
+        chrome = self.style().pixelMetric(QStyle.PM_TitleBarHeight) + 2 * frame
+        available = self.screen().availableGeometry()
+        inset = 2 * SPACE['lg']
+        width = max(SIZE['editorWidth'], body.minimumSizeHint().width() + inset,
+                    actions.minimumSize().width() + inset)
+        height = body.sizeHint().height() + actions.sizeHint().height() + inset + root.spacing()
+        self.resize(min(width, available.width() - SPACE['sm']), min(height, available.height() - chrome))
+        self.weapon.setFocus()
 
-    def values(self):
-        index = self.weapon.currentIndex()
-        if index < 0 or self.weapon.currentText() != self.weapon.itemText(index):
-            index = self.weapon.findText(self.weapon.currentText(), Qt.MatchFixedString)
-        return {'weapon': self.weapon.itemData(index) if index >= 0 else '',
-                **{key: getattr(self, key).value()
-                   for key in ('count', 'damage', 'penetration', 'score', 'quality')}}
+    def numeric(self, key, value, low, high):
+        field = QLineEdit('' if value is None else str(value))
+        field.setValidator(QIntValidator(low, high, field))
+        field.setPlaceholderText('不限' if low == 0 else f'{low}–{high}')
+        field.setObjectName(f'rule_{key}')
+        self.fields[key] = field
+        return field
 
-    def requirement(self):
-        values = self.values()
-        return WeaponRequirement(values['weapon'], values['count'],
-                                 *[values[key] if values[key] >= 0 else None
-                                   for key in ('damage', 'penetration', 'score', 'quality')])
+    @staticmethod
+    def add_field(grid, row, column, name, widget):
+        label = QLabel(name)
+        label.setBuddy(widget)
+        widget.setAccessibleName(name)
+        grid.addWidget(label, row, column)
+        grid.addWidget(widget, row + 1, column)
+
+    def invalid(self, field, message):
+        self.error.setText(message)
+        self.error.show()
+        field.setFocus()
+        self.scroll.ensureWidgetVisible(field)
+
+    def accept(self):
+        index = self.weapon.findText(self.weapon.currentText().strip(), Qt.MatchFixedString)
+        if index < 0:
+            self.invalid(self.weapon, '请从搜索结果中选择武器类型。')
+            return
+        values = {}
+        for key, field in self.fields.items():
+            if not field.text() and key != 'count':
+                values[key] = None
+            elif field.hasAcceptableInput():
+                values[key] = field.validator().locale().toInt(field.text())[0]
+            else:
+                limits = '1 至 200' if key == 'count' else '0 至 100'
+                self.invalid(field, f'请在「{field.accessibleName()}」输入 {limits} 的整数。')
+                return
+        self.result_rule = WeaponRequirement(self.weapon.itemData(index), **values)
+        super().accept()
 
 
 class SeedWeaponFilter(QWidget):
     def __init__(self, settings, parent=None):
         super().__init__(parent)
-        self.settings, self.rows, self._restoring = settings, [], True
+        self.settings = settings
+        self.editor = None
+        self.page = 0
+        self.page_size = SIZE['requirementsPerPage']
+        self.compact = False
+        self.edit_buttons = []
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 4)
-        layout.setSpacing(6)
-        total_row = QHBoxLayout()
+        layout.setContentsMargins(SPACE['md'], SPACE['sm'], SPACE['md'], SPACE['sm'])
+        layout.setSpacing(SPACE['sm'])
+        options = QHBoxLayout()
         self.total_enabled = QCheckBox('红装总数至少')
         self.total_enabled.setObjectName('named_total_enabled')
-        self.total = number(1, 200, 20, 'named_total', ' 件')
-        self.total_enabled.setToolTip('包含营地里的红甲、红盔、红盾和红武；可与下面的武器要求同时启用。')
-        total_row.addWidget(self.total_enabled)
-        total_row.addWidget(self.total)
-        self.explain = QPushButton('评分说明')
-        self.explain.clicked.connect(self._explanation)
-        weapon_row = total_row
-        self.weapons_enabled = QCheckBox('武器要求')
+        self.total_enabled.setToolTip('营地里的红甲、红盔、红盾和红武合计。')
+        self.total = FilterSpinBox()
+        self.total.setObjectName('named_total')
+        self.total.setAccessibleName('红装总数下限')
+        self.total.setRange(1, 200)
+        self.total.setValue(20)
+        self.total.setSuffix(' 件')
+        options.addWidget(self.total_enabled)
+        options.addWidget(self.total)
+        options.addSpacing(SPACE['md'])
+        self.weapons_enabled = QCheckBox('限定武器')
         self.weapons_enabled.setObjectName('named_weapons_enabled')
-        self.match = QComboBox()
+        self.match = ReadableComboBox()
         self.match.setObjectName('named_weapons_match')
-        self.match.addItem('全部满足', 'all')
-        self.match.addItem('任一满足', 'any')
-        weapon_row.addWidget(self.weapons_enabled)
-        weapon_row.addWidget(self.match)
-        weapon_row.addStretch()
-        self.add = QPushButton('+ 添加武器要求')
+        self.match.setAccessibleName('武器条件匹配方式')
+        self.match.addItem('满足全部条件', 'all')
+        self.match.addItem('满足任一条件', 'any')
+        options.addWidget(self.weapons_enabled)
+        options.addWidget(self.match)
+        options.addStretch()
+        self.explain = QPushButton('红武评分说明')
+        self.explain.clicked.connect(self._explanation)
+        layout.addLayout(options)
+
+        self.rules_panel = QWidget()
+        panel = QVBoxLayout(self.rules_panel)
+        panel.setContentsMargins(0, 0, 0, 0)
+        panel.setSpacing(SPACE['xs'])
+        bar = QHBoxLayout()
+        self.heading = QLabel()
+        self.heading.setObjectName('sectionHeading')
+        bar.addWidget(self.heading, 1)
+        self.add = QPushButton('＋ 添加条件')
         self.add.setObjectName('add_weapon_requirement')
-        self.add.clicked.connect(lambda: self.add_requirement())
-        weapon_row.addWidget(self.add)
-        weapon_row.addWidget(self.explain)
-        layout.addLayout(weapon_row)
-        self.table = QTableWidget(0, 7)
-        self.table.setObjectName('named_weapon_requirements')
-        self.table.setProperty('compactHeaders', True)
-        self.table.setHorizontalHeaderLabels(['武器类型（可搜索）', '件数 ≥', '伤害 ≥', '穿甲 ≥', '实用分 ≥', 'roll ≥', ''])
-        self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(34)
-        self.table.setSelectionMode(QTableWidget.NoSelection)
-        self.table.setMinimumHeight(90)
-        self.table.setMaximumHeight(180)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.table.horizontalHeader().setMinimumSectionSize(54)
-        for column in range(1, 7):
-            self.table.setColumnWidth(column, 74 if column == 1 else 78 if column == 6 else 90)
-        self.table.horizontalHeaderItem(4).setToolTip('实用词条评分（伤穿优先 v1），0–100 分')
-        self.table.horizontalHeaderItem(5).setToolTip('两条词条品质的平均值，0–100%')
-        layout.addWidget(self.table)
+        self.add.clicked.connect(lambda: self.open_editor())
+        bar.addWidget(self.explain)
+        bar.addWidget(self.add)
+        panel.addLayout(bar)
+        self.cards = QVBoxLayout()
+        self.cards.setSpacing(SPACE['xs'])
+        panel.addLayout(self.cards)
+        self.pager = QWidget()
+        paging = QHBoxLayout(self.pager)
+        paging.setContentsMargins(0, 0, 0, 0)
+        paging.addStretch()
+        self.previous = QPushButton('上一页')
+        self.next = QPushButton('下一页')
+        self.page_label = QLabel()
+        self.previous.clicked.connect(lambda: self.show_page(self.page - 1))
+        self.next.clicked.connect(lambda: self.show_page(self.page + 1))
+        for widget in (self.previous, self.page_label, self.next):
+            paging.addWidget(widget)
+        panel.addWidget(self.pager)
+        layout.addWidget(self.rules_panel)
         self.hint = QLabel()
         self.hint.setObjectName('muted')
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
-        layout.addStretch()
         self._restore(settings.get('seed_lair_filter', {}))
-        self._restoring = False
-        for widget in (self.total_enabled, self.weapons_enabled):
-            widget.toggled.connect(self._changed)
-        self.total.valueChanged.connect(self._changed)
-        self.match.currentIndexChanged.connect(self._changed)
+        self.show_page(0)
+        for signal in (self.total_enabled.toggled, self.weapons_enabled.toggled,
+                       self.total.valueChanged, self.match.currentIndexChanged):
+            signal.connect(self._changed)
         self._refresh()
-
-    def add_requirement(self, values=None):
-        if len(self.rows) >= 20:
-            return
-        row = WeaponFilterRow(values, self._changed)
-        index = len(self.rows)
-        self.rows.append(row)
-        self.table.insertRow(index)
-        for column, widget in enumerate((row.weapon, row.count, row.damage, row.penetration,
-                                          row.score, row.quality, row.remove)):
-            self.table.setCellWidget(index, column, widget)
-        row.remove.clicked.connect(lambda: self._remove(row))
-        self._changed()
-        self.table.scrollToBottom()
-        return row
-
-    def _remove(self, row):
-        if len(self.rows) <= 1:
-            return
-        index = self.rows.index(row)
-        self.rows.pop(index)
-        self.table.removeRow(index)
-        self._changed()
 
     def _restore(self, values):
         values = values if isinstance(values, dict) else {}
@@ -171,45 +286,120 @@ class SeedWeaponFilter(QWidget):
         total = values.get('total')
         if type(total) is int and 1 <= total <= 200:
             self.total.setValue(total)
-        if values.get('match') == 'any':
-            self.match.setCurrentIndex(1)
+        self.match.setCurrentIndex(int(values.get('match') == 'any'))
         rows = values.get('rows') if modern else [values]
-        if not isinstance(rows, list) or not rows:
-            rows = [{}]
-        for row in rows[:20]:
-            self.add_requirement(row)
+        self.rows = [stored_rule(row) for row in rows[:RULE_LIMIT]] if isinstance(rows, list) else []
+        if not self.rows:
+            self.rows.append(WeaponRequirement())
+
+    def fit_page(self, capacity, compact):
+        if self.compact != compact:
+            self.compact = compact
+            self._refresh()
+        if capacity != self.page_size:
+            first = self.page * self.page_size
+            self.page_size = capacity
+            self.show_page(first // capacity)
+
+    def show_page(self, page, focus=None):
+        per_page = self.page_size
+        last_page = (len(self.rows) - 1) // per_page
+        self.page = max(0, min(page, last_page))
+        while self.cards.count():
+            card = self.cards.takeAt(0).widget()
+            card.hide()
+            card.deleteLater()
+        self.edit_buttons.clear()
+        start = self.page * per_page
+        for index, rule in enumerate(self.rows[start:start + per_page], start):
+            card = QFrame()
+            card.setObjectName('ruleCard')
+            row = QHBoxLayout(card)
+            row.setContentsMargins(SPACE['md'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
+            row.setSpacing(SPACE['md'])
+            row.addWidget(WeaponThumbnail(rule.weapon, SIZE['ruleIcon']))
+            title = QLabel(f'{WEAPON_CHOICES[rule.weapon]}  × {rule.count}')
+            title.setObjectName('ruleName')
+            title.setWordWrap(True)
+            row.addWidget(title, 1)
+            limits = QLabel(summary(rule))
+            limits.setWordWrap(True)
+            limits.setObjectName('ruleLimits')
+            row.addWidget(limits, 3)
+            edit = QPushButton('编辑')
+            edit.setMinimumHeight(SIZE['controlTarget'])
+            edit.setAccessibleName(f'编辑第 {index + 1} 条：{title.text()}')
+            edit.clicked.connect(lambda checked=False, target=index: self.open_editor(target))
+            row.addWidget(edit)
+            self.cards.addWidget(card)
+            self.edit_buttons.append(edit)
+        self.heading.setText(f'武器条件（{len(self.rows)}）')
+        self.page_label.setText(f'{self.page + 1} / {last_page + 1}')
+        self.pager.setVisible(last_page > 0)
+        self.previous.setEnabled(self.page > 0)
+        self.next.setEnabled(self.page < last_page)
+        self.add.setEnabled(len(self.rows) < RULE_LIMIT)
+        if focus is not None:
+            self.edit_buttons[focus - start].setFocus(Qt.OtherFocusReason)
+
+    def open_editor(self, index=None):
+        if self.editor is not None or not self.weapons_enabled.isChecked():
+            return
+        if index is None and len(self.rows) >= RULE_LIMIT:
+            return
+        rule = self.rows[index] if index is not None else WeaponRequirement()
+        dialog = WeaponRequirementDialog(rule, index, index is not None and len(self.rows) > 1, self)
+        self.editor = dialog
+
+        def finish(result):
+            self.editor = None
+            target = index
+            if result == QDialog.Accepted:
+                if index is None:
+                    target = len(self.rows)
+                    self.rows.append(dialog.result_rule)
+                else:
+                    self.rows[index] = dialog.result_rule
+            elif result == dialog.Removed and index is not None and len(self.rows) > 1:
+                del self.rows[index]
+                target = min(index, len(self.rows) - 1)
+            else:
+                dialog.deleteLater()
+                return
+            self.show_page(target // self.page_size, focus=target)
+            self._changed()
+            dialog.deleteLater()
+
+        dialog.finished.connect(finish)
+        dialog.open()
 
     def _refresh(self):
         enabled = self.weapons_enabled.isChecked()
         self.total.setEnabled(self.total_enabled.isChecked())
-        self.table.setVisible(enabled)
+        self.rules_panel.setVisible(enabled)
         self.match.setEnabled(enabled)
-        self.add.setEnabled(enabled and len(self.rows) < 20)
-        for row in self.rows:
-            row.remove.setEnabled(len(self.rows) > 1)
         if enabled:
-            text = ('各行是独立数量，同一件武器不重复计数。' if self.match.currentData() == 'all'
-                    else '满足任意一行的数量及门槛即可。')
-            self.hint.setText(('总数也须满足；' if self.total_enabled.isChecked() else '') + text
-                              + '不限项不参与筛选。')
-            self.hint.setToolTip('每件须同时满足本行所有门槛；评分支持原版 50 种红武。')
+            text = ('每条条件独立计数，同一件武器只计一次。' if self.match.currentData() == 'all'
+                    else '满足其中一条武器条件即可。')
         else:
-            self.hint.setText('勾选“武器要求”可添加多种红武，并与红装总数同时筛选。'
-                              if self.total_enabled.isChecked() else '请至少启用一项筛选条件。')
+            text = ('勾选「限定武器」可指定武器种类和属性。' if self.total_enabled.isChecked()
+                    else '请启用红装总数或武器条件。')
+        self.hint.setText(text)
+        self.match.setToolTip(text)
+        self.hint.setVisible(not self.compact or not enabled)
 
     def _changed(self, *_):
-        if self._restoring:
-            return
         self._refresh()
+        keys = ('weapon', 'count', *(key for key, _, _ in THRESHOLDS))
         self.settings.set('seed_lair_filter', {
             'version': 2, 'total_enabled': self.total_enabled.isChecked(),
             'weapons_enabled': self.weapons_enabled.isChecked(), 'total': self.total.value(),
-            'match': self.match.currentData(), 'rows': [row.values() for row in self.rows],
+            'match': self.match.currentData(), 'rows': [dict(zip(keys, rule.fields())) for rule in self.rows],
         })
 
     def conditions(self):
-        requirements = [row.requirement() for row in self.rows] if self.weapons_enabled.isChecked() else []
-        return [weapon_filter_condition(requirements, self.total.value() if self.total_enabled.isChecked() else 0,
+        return [weapon_filter_condition(self.rows if self.weapons_enabled.isChecked() else [],
+                                        self.total.value() if self.total_enabled.isChecked() else 0,
                                         self.match.currentData())]
 
     def _explanation(self):

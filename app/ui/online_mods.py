@@ -4,10 +4,12 @@ import threading
 from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QLabel, QTableWidget, QTableWidgetItem, QTextEdit, QMessageBox
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QFrame, QLineEdit, QPushButton, QLabel, QTableWidget, QTableWidgetItem, QTextEdit, QMessageBox
 from core.online_catalog import site_origin, fetch_catalog, download_release, OnlineInstaller
 from core.site_config import SITE_ORIGIN, canonical_site_origin, same_site
 from .workers import Worker, track, modify_files
+from .list_details import ListDetails
+from .design_tokens import SPACE
 from .theme import style_button, style_table
 
 
@@ -29,18 +31,27 @@ class OnlineModsPage(QWidget):
         self._local = self._local_mm = None
         self.cancelled = threading.Event()
         layout = QVBoxLayout(self)
-        bar = QHBoxLayout()
+        kit = QFrame()
+        kit.setObjectName('pageToolbar')
+        bar = QHBoxLayout(kit)
+        bar.setContentsMargins(SPACE['sm'], SPACE['xs'], SPACE['sm'], SPACE['xs'])
         self.address = QLineEdit(canonical_site_origin(ctx.settings.get('online_catalog_url', '') or SITE_ORIGIN))
         self.address.setPlaceholderText(SITE_ORIGIN)
+        self.address.setAccessibleName('自定义军械库地址')
         self.address.hide()
         self.source_btn = QPushButton('自定义源（高级）')
-        self.source_btn.clicked.connect(lambda: self.address.setVisible(not self.address.isVisible()))
+        self.source_btn.setCheckable(True)
+        self.source_btn.toggled.connect(self.address.setVisible)
         self.refresh_btn = QPushButton('连接 / 刷新')
         self.website_btn = QPushButton('打开网站')
-        bar.addWidget(self.address, 1); bar.addWidget(self.refresh_btn); bar.addWidget(self.website_btn); bar.addWidget(self.source_btn)
-        layout.addLayout(bar)
-        self.search = QLineEdit(); self.search.setPlaceholderText('搜索名称、作者或分类…')
-        layout.addWidget(self.search)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText('搜索名称、作者或分类…')
+        self.search.setClearButtonEnabled(True)
+        bar.addWidget(self.search, 1)
+        for button in (self.refresh_btn, self.website_btn, self.source_btn):
+            bar.addWidget(button)
+        layout.addWidget(kit)
+        layout.addWidget(self.address)
         self.table = QTableWidget(0, 4)
         style_table(self.table)
         self.table.setHorizontalHeaderLabels(['作品', '版本', '作者 / 分类', '安装记录'])
@@ -50,10 +61,10 @@ class OnlineModsPage(QWidget):
         self.table.setColumnWidth(0, 260)
         self.table.setColumnWidth(2, 220)
         self.table.horizontalHeader().setStretchLastSection(True)
-        layout.addWidget(self.table, 1)
-        self.details = QTextEdit(); self.details.setReadOnly(True)
-        self.details.setFixedHeight(170)
-        layout.addWidget(self.details)
+        self.details = QTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setPlaceholderText('选择作品查看说明与安装信息。')
+        layout.addWidget(ListDetails(self.table, self.details, '所选作品详情'), 1)
         actions = QHBoxLayout()
         self.install_btn = QPushButton('下载并安装所选版本')
         self.rollback_btn = QPushButton('恢复所选 MOD 上一版')

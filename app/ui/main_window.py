@@ -7,11 +7,12 @@ from core.site_config import SITE_ORIGIN
 from core.version import VERSION
 from PySide6.QtWidgets import (
     QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QLayout, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+    QLayout, QMainWindow, QMessageBox, QPushButton, QScrollArea, QStyle,
     QTableWidget, QVBoxLayout, QWidget,
 )
 from .app_context import AppContext
 from .dashboard_page import DashboardPage
+from .design_tokens import COLOR, SIZE, SPACE
 from .l10n_page import L10nPage
 from .mods_page import ModsPage
 from .profiles_page import ProfilesPage
@@ -24,20 +25,15 @@ from .update_service import UpdateService
 from .update_dialog import UpdateDialog
 from .update_notice import UpdateNotice
 from .motion import MotionStack, REDUCE_MOTION_KEY
-from .theme import GOLD, CampHeader, ParchmentSurface, apply_theme, crest, fit_table_font, icon, style_button
+from .theme import apply_theme, crest, fit_table_font, icon, style_button
 
 PAGES = [
-    ('camp', '营地总览', 'CAMP OVERVIEW', '出发之前，检查游戏、依赖与战团整备情况。'),
-    ('shield', 'MOD 军械库', 'THE ARMORY', '挑选装备，管理模组，为每一次战役保存配置。'),
-    ('book', '汉化管理', 'LOCALIZATION', '查看当前汉化，按需切换；日常游玩直接启动游戏。'),
-    ('compass', '种子远征', 'SEED EXPEDITION', '设定开局条件，寻找值得出发的新世界。'),
-    ('settings', '设置', 'SETTINGS', '管理软件更新、错误报告、字体与字号。'),
-    ('shield', '装备百科', 'EQUIPMENT CODEX', '查阅装备属性与红装范围；装备鉴定可对照游戏中实际获得的红装。'),
-    ('book', '反馈与建议', 'FEEDBACK', '把问题和想法直接送达 BBMOD 管理后台。'),
-    ('book', '方案管理', 'MOD PROFILES', '整理本地 MOD 组合，直接浏览并应用网站共享方案。'),
-    ('save', '存档分享', 'SHARED CAMPAIGNS', '把战役连同配套 MOD 分享，继续兄弟的远征。'),
+    ('camp', '营地总览'), ('swords', 'MOD 军械库'), ('book', '汉化管理'),
+    ('compass', '种子远征'), ('settings', '设置'), ('shield', '装备百科'),
+    ('message', '反馈与建议'), ('layers', '方案管理'), ('archive', '存档分享'),
 ]
-NAV_ORDER = (0, 1, 7, 8, 2, 3, 5, 6, 4)
+NAV_GROUPS = (('游戏管理', (0, 1, 7, 8, 2)), ('探索工具', (3, 5)), ('支持', (6, 4)))
+NAV_ORDER = tuple(index for _, group in NAV_GROUPS for index in group)
 
 
 def apply_dark_palette(app) -> None:
@@ -52,8 +48,11 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle('BBMOD · 战团整备所')
         self.setWindowIcon(crest())
-        self.resize(1360, 880)
-        self.setMinimumSize(1080, 720)
+        title_bar = self.style().pixelMetric(QStyle.PM_TitleBarHeight)
+        frame = 2 * self.style().pixelMetric(QStyle.PM_MdiSubWindowFrameWidth)
+        available = self.screen().availableGeometry().size() - QSize(frame, frame + title_bar)
+        self.setMinimumSize(QSize(SIZE['windowMinWidth'], SIZE['windowMinHeight']).boundedTo(available))
+        self.resize(QSize(SIZE['windowPreferredWidth'], SIZE['windowPreferredHeight']).boundedTo(available))
         self.ctx = AppContext()
         from PySide6.QtWidgets import QApplication
         QApplication.instance().setProperty('bbmodReduceMotion', self.ctx.settings.get(REDUCE_MOTION_KEY, False) is True)
@@ -62,108 +61,29 @@ class MainWindow(QMainWindow):
         self._pending_update = None
         root = QWidget()
         root.setObjectName('windowRoot')
-        shell = QHBoxLayout(root)
-        shell.setContentsMargins(0, 0, 0, 0)
-        shell.setSpacing(0)
-        sidebar = ParchmentSurface()
-        self.sidebar = sidebar
-        sidebar.setObjectName('sidebar')
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(12, 14, 16, 14)
-        side.setSpacing(6)
-        badge = self.website_badge = QPushButton()
+        frame_layout = QVBoxLayout(root)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
+        frame_layout.setSpacing(0)
+        command = QFrame()
+        command.setObjectName('gameBar')
+        path_layout = QHBoxLayout(command)
+        path_layout.setContentsMargins(SPACE['md'], SPACE['sm'], SPACE['md'], SPACE['sm'])
+        path_layout.setSpacing(SPACE['sm'])
+        badge = self.website_badge = QPushButton('BBMOD')
         badge.setObjectName('websiteBadge')
         badge.setIcon(crest())
-        badge.setIconSize(QSize(112, 112))
-        badge.setFixedHeight(116)
+        badge.setIconSize(QSize(SIZE['crest'], SIZE['crest']))
         badge.setCursor(Qt.PointingHandCursor)
         badge.setAccessibleName('打开 BBMOD 官网')
         badge.setToolTip('打开 BBMOD 官网 · ' + SITE_ORIGIN)
-        badge.setStyleSheet('QPushButton { background: transparent; border: none; padding: 0; }')
         badge.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(SITE_ORIGIN)))
-        side.addWidget(badge)
-        brand = QLabel('BBMOD')
-        brand.setObjectName('brandName')
-        brand.setAlignment(Qt.AlignCenter)
-        side.addWidget(brand)
-        subtitle = QLabel('战 团 整 备 所')
-        subtitle.setObjectName('brandSubtitle')
-        subtitle.setAlignment(Qt.AlignCenter)
-        side.addWidget(subtitle)
-        side.addSpacing(12)
-        self.nav_group = QButtonGroup(self)
-        self.nav_buttons = []
-        for index, (glyph, title, _, _) in enumerate(PAGES):
-            button = QPushButton(title)
-            button.setObjectName('navButton')
-            button.setIcon(icon(glyph, GOLD, 28))
-            button.setIconSize(QSize(28, 28))
-            button.setCheckable(True)
-            button.setCursor(Qt.PointingHandCursor)
-            shortcut = NAV_ORDER.index(index) + 1
-            button.setToolTip(f'{title}  ·  Alt+{shortcut}')
-            button.setShortcut(f'Alt+{shortcut}')
-            self.nav_group.addButton(button, index)
-            self.nav_buttons.append(button)
-        for index in NAV_ORDER:
-            if index == 4:
-                side.addStretch()
-                side.addSpacing(10)
-            side.addWidget(self.nav_buttons[index])
-        footer = QLabel('BATTLE BROTHERS\n游戏版本 1.5.2.3')
-        footer.setObjectName('sidebarFooter')
-        footer.setAlignment(Qt.AlignCenter)
-        side.addWidget(footer)
-        self.sidebar_scroll = QScrollArea()
-        self.sidebar_scroll.setObjectName('sidebarScroll')
-        self.sidebar_scroll.setFrameShape(QFrame.NoFrame)
-        self.sidebar_scroll.setWidgetResizable(True)
-        self.sidebar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.sidebar_scroll.setFixedWidth(208)
-        self.sidebar_scroll.setWidget(sidebar)
-        shell.addWidget(self.sidebar_scroll)
-        workspace = ParchmentSurface()
-        workspace.setObjectName('workspace')
-        content = QVBoxLayout(workspace)
-        content.setContentsMargins(17, 15, 17, 11)
-        content.setSpacing(8)
-        hero = CampHeader()
-        hero.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        header = QHBoxLayout(hero)
-        header.setContentsMargins(20, 12, 18, 12)
-        titles = QVBoxLayout()
-        titles.setSpacing(5)
-        self.eyebrow = QLabel()
-        self.eyebrow.setObjectName('pageEyebrow')
-        self.heading = QLabel()
-        self.heading.setObjectName('pageHeading')
-        self.subtitle = QLabel()
-        self.subtitle.setObjectName('pageSubtitle')
-        self.subtitle.setWordWrap(True)
-        titles.addWidget(self.eyebrow)
-        titles.addWidget(self.heading)
-        titles.addWidget(self.subtitle)
-        header.addLayout(titles, 1)
-        self.version_badge = QPushButton(f'BBMOD {VERSION}\n版本与更新')
-        self.version_badge.setObjectName('versionBadge')
-        self.version_badge.setToolTip('查看软件版本、发布历史和自动更新设置')
-        self.version_badge.clicked.connect(self.show_updates)
-        self.updates.attention.connect(lambda tag: self.version_badge.setText(f'发现新版本 {tag}\n查看更新'))
-        self.updates.changed.connect(self._update_badge)
-        header.addWidget(self.version_badge, 0, Qt.AlignBottom)
-        content.addWidget(hero)
-        self.update_notice = UpdateNotice(self.updates, self.ctx, self)
-        self.update_notice.history_requested.connect(self.show_latest_update)
-        self.update_notice.install_requested.connect(self._request_update)
-        content.addWidget(self.update_notice)
-        game_bar = QFrame()
-        game_bar.setObjectName('gameBar')
-        path_layout = QHBoxLayout(game_bar)
-        path_layout.setContentsMargins(10, 3, 7, 3)
+        path_layout.addWidget(badge)
+        path_layout.addSpacing(SPACE['sm'])
         path_layout.addWidget(QLabel('游戏目录'))
         self.path_edit = QLineEdit(str(self.ctx.game.root) if self.ctx.game else '未找到游戏，请指定安装目录')
         self.path_edit.setObjectName('gamePath')
         self.path_edit.setReadOnly(True)
+        self.path_edit.setAccessibleName('游戏安装目录')
         path_layout.addWidget(self.path_edit, 1)
         self.pick_btn = QPushButton('更换目录')
         style_button(self.pick_btn, 'folder')
@@ -173,7 +93,68 @@ class MainWindow(QMainWindow):
         style_button(self.launch_btn, 'play', primary=True)
         self.launch_btn.clicked.connect(self.launch_game)
         path_layout.addWidget(self.launch_btn)
-        content.addWidget(game_bar)
+        frame_layout.addWidget(command)
+        shell = QHBoxLayout()
+        shell.setSpacing(0)
+        frame_layout.addLayout(shell, 1)
+        sidebar = QFrame()
+        self.sidebar = sidebar
+        sidebar.setObjectName('sidebar')
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(SPACE['sm'], SPACE['md'], SPACE['sm'], SPACE['sm'])
+        side.setSpacing(SPACE['xs'])
+        self.nav_group = QButtonGroup(self)
+        self.nav_buttons = []
+        for index, (glyph, title) in enumerate(PAGES):
+            button = QPushButton(title)
+            button.setObjectName('navButton')
+            button.setIcon(icon(glyph, COLOR['onShellMuted'], SIZE['navIcon']))
+            button.setIconSize(QSize(SIZE['navIcon'], SIZE['navIcon']))
+            button.setMinimumHeight(SIZE['navTarget'])
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            shortcut = NAV_ORDER.index(index) + 1
+            button.setToolTip(f'{title}  ·  Alt+{shortcut}')
+            button.setShortcut(f'Alt+{shortcut}')
+            self.nav_group.addButton(button, index)
+            self.nav_buttons.append(button)
+        for label, indices in NAV_GROUPS:
+            if label == '支持':
+                side.addStretch(1)
+            section = QLabel(label)
+            section.setObjectName('navSection')
+            side.addWidget(section)
+            for index in indices:
+                side.addWidget(self.nav_buttons[index])
+                side.addSpacing(SPACE['xxs'])
+        self.version_badge = QPushButton()
+        self.version_badge.setObjectName('versionBadge')
+        self.version_badge.setToolTip('查看版本历史和自动更新设置')
+        self.version_badge.clicked.connect(self.show_updates)
+        self.updates.attention.connect(lambda tag: self.version_badge.setText(f'查看更新 · {tag}'))
+        self.updates.changed.connect(self._update_badge)
+        side.addSpacing(SPACE['sm'])
+        side.addWidget(self.version_badge)
+        self.sidebar_scroll = QScrollArea()
+        self.sidebar_scroll.setObjectName('sidebarScroll')
+        self.sidebar_scroll.setFrameShape(QFrame.NoFrame)
+        self.sidebar_scroll.setWidgetResizable(True)
+        self.sidebar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.sidebar_scroll.setWidget(sidebar)
+        shell.addWidget(self.sidebar_scroll)
+        workspace = QWidget()
+        workspace.setObjectName('workspace')
+        content = QVBoxLayout(workspace)
+        content.setContentsMargins(SPACE['md'], SPACE['sm'], SPACE['md'], SPACE['sm'])
+        content.setSpacing(SPACE['xs'])
+        self.heading = QLabel()
+        self.heading.setObjectName('pageHeading')
+        self.heading.setMinimumHeight(SIZE['pageHeaderMin'])
+        content.addWidget(self.heading)
+        self.update_notice = UpdateNotice(self.updates, self.ctx, self)
+        self.update_notice.history_requested.connect(self.show_latest_update)
+        self.update_notice.install_requested.connect(self._request_update)
+        content.addWidget(self.update_notice)
         self.game_status = QLabel()
         self.game_status.setObjectName('workspaceHint')
         self.game_status.setWordWrap(True)
@@ -225,9 +206,6 @@ class MainWindow(QMainWindow):
             self.page_scrolls.append(scroll)
             self.tabs.addWidget(scroll)
         content.addWidget(self.tabs, 1)
-        footnote = QLabel('BBMOD  ·  本地管理工具                         Alt + 1–9 切换页面')
-        footnote.setObjectName('mainFooter')
-        content.addWidget(footnote)
         shell.addWidget(workspace, 1)
         self.setCentralWidget(root)
         self.settings_page.applied.connect(self._fit_typography)
@@ -367,8 +345,11 @@ class MainWindow(QMainWindow):
         self._crash_dialog.activateWindow()
 
     def _resize_navigation(self):
-        width = max(208, max(button.sizeHint().width() for button in self.nav_buttons) + 42)
+        margins = self.sidebar.layout().contentsMargins()
+        widest = max(button.sizeHint().width() for button in [self.version_badge, *self.nav_buttons])
+        width = max(SIZE['sidebarMin'], widest + margins.left() + margins.right() + SIZE['scrollbar'])
         self.sidebar_scroll.setFixedWidth(width)
+        self.website_badge.setMinimumWidth(width - SPACE['md'])
         self.sidebar_scroll.ensureWidgetVisible(self.nav_buttons[self.tabs.currentIndex()])
         for table in self.findChildren(QTableWidget):
             fit_table_font(table)
@@ -376,9 +357,9 @@ class MainWindow(QMainWindow):
     def _update_badge(self):
         latest = self.updates.latest()
         if latest and latest.newer_than() and latest.tag != self.updates.preferences.get('ignored'):
-            self.version_badge.setText(f'发现新版本 {latest.tag}\n查看更新')
+            self.version_badge.setText(f'查看更新 · {latest.tag}')
         else:
-            self.version_badge.setText(f'BBMOD {VERSION}\n版本与更新')
+            self.version_badge.setText(f'版本与更新 · {VERSION}')
 
     def show_updates(self):
         if self._update_dialog is None:
@@ -454,15 +435,14 @@ class MainWindow(QMainWindow):
         self.launch_btn.setToolTip(hint)
         self.game_status.setText(session.message)
         self.game_status.setVisible(bool(session.message))
-        self.dashboard.overview_label.setText(f'{"需要恢复上次 MOD 操作" if pending else text}\n当前汉化：{page.current_name.text()}')
+        status = '需要恢复上次 MOD 操作' if pending else (text if self.ctx.game else '尚未选择游戏目录')
+        self.dashboard.overview_label.setText(f'{status}\n当前汉化：{page.current_name.text()}')
 
     def select_page(self, index: int) -> None:
-        _, title, eyebrow, subtitle = PAGES[index]
+        _, title = PAGES[index]
         self.tabs.setCurrentIndex(index)
         self.nav_buttons[index].setChecked(True)
         self.heading.setText(title)
-        self.eyebrow.setText(eyebrow)
-        self.subtitle.setText(subtitle)
         self.sidebar_scroll.ensureWidgetVisible(self.nav_buttons[index])
         if index == 1 and not hasattr(self.mods, '_repo_entries'):
             self.mods.refresh_repo()
