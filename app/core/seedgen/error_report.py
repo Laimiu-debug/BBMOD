@@ -4,13 +4,13 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
-from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
 import re
 
 from ..gamelog import iter_rows
+from ..log_evidence import extract_stacks, redact_sensitive_values
 from ..support_report import redact
 from .log_watcher import RE_SCRIPT_ERROR_TEXT
 
@@ -148,13 +148,7 @@ def snapshot_seed_failure(*, session_id, paths, baseline, metadata, error=''):
 
 
 def redact_seed_text(text):
-    text = re.sub(r'-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----',
-                  '[私钥已隐藏]', str(text), flags=re.S)
-    text = re.sub(r'\bBearer\s+[^\s<>"\']+', 'Bearer [已隐藏]', text, flags=re.I)
-    text = re.sub(
-        r'''(?ix)(\b(?:password|passwd|token|access_token|refresh_token|secret|api[_-]?key|authorization|cookie)\b["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;<>]+)''',
-        r'\1[已隐藏]', text)
-    return redact(text)
+    return redact(redact_sensitive_values(text))
 
 
 def safe_metadata(value):
@@ -170,38 +164,6 @@ def safe_metadata(value):
     return value
 
 
-class _Stacks(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.depth = 0
-        self.active = 0
-        self.parts = []
-        self.length = 0
-        self.stacks = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag == 'div':
-            self.depth += 1
-            if 'stacktrace-container' in (dict(attrs).get('class') or '').split():
-                self.active = self.depth
-                self.parts, self.length = [], 0
-        if self.active and tag in ('br', 'tr', 'td', 'div'):
-            self.handle_data('\n')
-
-    def handle_data(self, text):
-        if self.active and self.length < 8000:
-            self.parts.append(text[:8000 - self.length])
-            self.length += len(self.parts[-1])
-
-    def handle_endtag(self, tag):
-        if tag == 'div':
-            if self.active == self.depth:
-                self.stacks.append(''.join(self.parts).strip())
-                self.stacks = self.stacks[-8:]
-                self.active = 0
-            self.depth = max(0, self.depth - 1)
-
-
 def seed_diagnostic(snapshot, identity):
     metadata = safe_metadata(snapshot.get('metadata', {}))
     text = _decode(snapshot.get('raw', b''), snapshot.get('log_encoding', ''))
@@ -213,10 +175,7 @@ def seed_diagnostic(snapshot, identity):
     for index in errors:
         indexes.update(range(max(0, index - 3), min(len(lines), index + 12)))
     context = '\n'.join(lines[index][:2000] for index in sorted(indexes))[:24000]
-    stacks = _Stacks()
-    stacks.feed(text)
-    if stacks.active and stacks.parts:
-        stacks.stacks.append(''.join(stacks.parts).strip())
+    stacks = extract_stacks(text, redact_seed_text)
     progress = metadata.get('progress', {})
     if not isinstance(progress, dict):
         progress = {}
@@ -235,7 +194,7 @@ def seed_diagnostic(snapshot, identity):
         + ('已截取部分日志。' if snapshot.get('partial_log') else '')
         + '\n' + snapshot.get('log_error', '')
         + '\n日志上下文：\n' + context
-        + '\n\nSquirrel 调用堆栈：\n' + '\n\n'.join(stacks.stacks)[-14000:]
+        + '\n\nSquirrel 调用堆栈：\n' + stacks
     )
     version = str(snapshot.get('metadata', {}).get('game_version', ''))
     trusted_version = f'游戏版本：{version}\n' if re.fullmatch(r'(?:\d{1,3}\.){2,3}\d{1,3}', version) else ''

@@ -97,6 +97,30 @@ def test_missing_and_non_error_logs_do_not_report(tmp_path):
     assert read_session_log(path, session) is None
 
 
+def test_capture_uploads_new_session_stacks_and_keeps_the_raw_snapshot(tmp_path, ctx):
+    path = tmp_path / 'log.html'
+    path.write_text(row('old error') +
+        '<div class="stacktrace-container">old-session-frame</div>', encoding='utf-8')
+    session = begin_session([tmp_path])
+    fresh = (row('A critical exception occured.', 'critical') +
+             row('Modules & Application Stacktrace:', 'critical') +
+             '<div class="stacktrace-container">native-frame BattleBrothers.exe+0x1234</div>' +
+             row('Script Stacktrace:', 'critical') +
+             '<div class="stacktrace-container">script-frame scripts/current.nut:42<br>' +
+             escape('token="LOCAL_ONLY_SECRET" alice@example.test') + '</div>')
+    with path.open('a', encoding='utf-8') as stream:
+        stream.write(fresh)
+    store = ReportStore(tmp_path / 'reports')
+    item = store.capture(ctx, session, [tmp_path])
+    body = item['payload']['diagnostic_report']
+    assert item['payload']['title'] == '疑似游戏闪退：A critical exception occured.'
+    assert 'native-frame BattleBrothers.exe+0x1234' in body and 'scripts/current.nut:42' in body
+    assert 'old-session-frame' not in body and 'LOCAL_ONLY_SECRET' not in body and 'alice@' not in body
+    assert (store.folder(item['id']) / 'log.html').read_bytes() == fresh.encode()
+    path.write_text(row('next launch'), encoding='utf-8')
+    assert store.get(item['id'])['payload'] == item['payload']
+
+
 @pytest.mark.parametrize('failure,level,trailer', [
     ('Class/Structure with key "12345" is not registered.', 'critical', [
         'A critical exception occured.', 'Modules & Application Stacktrace:', 'Script Stacktrace:']),

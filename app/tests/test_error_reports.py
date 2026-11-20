@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 
 from core.diagnostics import DiagnosisReport, Issue
 from core.modmanager import ModManager
-from core.support_report import MAX_REPORT_CHARS, build_report
+from core.support_report import MAX_REPORT_CHARS, build_report, _log_excerpt
 from ui.feedback_page import FeedbackPage
 
 
@@ -45,6 +45,38 @@ def test_report_without_game_and_large_diagnosis_is_bounded():
     result = build_report(ctx, report)
     assert '未选择游戏' in result and '未找到游戏 log.html' in result
     assert len(result) <= MAX_REPORT_CHARS and '已省略' in result
+
+
+def test_report_keeps_standalone_native_and_script_stacks_with_private_values_redacted(tmp_path):
+    raw = ('<div class="row critical"><div class="time">14:20:21</div><div class="tag">Core</div>'
+           '<div class="text">A critical exception occured.</div></div>'
+           '<div class="stacktrace-container"><div>native-frame BattleBrothers.exe+0x1234</div></div>'
+           '<div class="stacktrace-container"><div>script-frame scripts/example.nut:42</div>'
+           + '<div>' + escape('token="STACK_SECRET" alice@example.test 192.168.0.8') + '</div>'
+           + '<div>' + escape(r'C:\Users\Alice\game\private.nut') + '</div></div>')
+    path = tmp_path / 'log.html'
+    path.write_text(raw, encoding='utf-8')
+    ctx = SimpleNamespace(game=None, mm=None, log_dir=lambda: tmp_path)
+    result = build_report(ctx, None)
+    assert 'native-frame BattleBrothers.exe+0x1234' in result
+    assert 'script-frame scripts/example.nut:42' in result
+    for private in ('STACK_SECRET', 'Alice', 'alice@example.test', '192.168.0.8'):
+        assert private not in result
+    assert path.read_text(encoding='utf-8') == raw
+
+
+def test_recent_stack_has_reserved_budget_after_large_ordinary_context(tmp_path):
+    rows = ''.join('<div class="row error"><div class="time">13:34:50</div><div class="tag">UI</div>'
+                   '<div class="text">' + 'older-context ' * 170 + '</div></div>' for _ in range(50))
+    (tmp_path / 'log.html').write_text(rows +
+        '<div class="stacktrace-container">latest-stack scripts/new_failure.nut:99</div>', encoding='utf-8')
+    ctx = SimpleNamespace(game=None, mm=None, log_dir=lambda: tmp_path)
+    excerpt = _log_excerpt(ctx)
+    assert len(excerpt) <= 24_000 and '[内容过长，后续已省略]' in excerpt
+    assert excerpt.endswith('latest-stack scripts/new_failure.nut:99')
+    report = DiagnosisReport(issues=[Issue('error', 'test', 'error', 'x' * 8000) for _ in range(60)])
+    result = build_report(ctx, report)
+    assert len(result) <= MAX_REPORT_CHARS and 'latest-stack scripts/new_failure.nut:99' in result
 
 
 @pytest.fixture

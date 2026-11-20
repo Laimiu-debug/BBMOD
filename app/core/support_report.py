@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import platform
 import re
+from .log_evidence import extract_stacks, redact_sensitive_values
 from .version import VERSION
 
 MAX_REPORT_CHARS = 60_000
@@ -27,7 +28,8 @@ def _log_excerpt(ctx):
             start = max(0, stream.tell() - 2 * 1024 * 1024)
             stream.seek(start)
             raw = stream.read(2 * 1024 * 1024)
-        rows = iter_rows(raw.decode('utf-8-sig', errors='replace'))
+        text = raw.decode('utf-8-sig', errors='replace')
+        rows = iter_rows(text)
         # Keep recent failures and their surrounding call-stack/context lines,
         # even when ordinary debug output follows them.
         errors = [i for i, row in enumerate(rows) if row.level in ('error', 'critical')][-12:]
@@ -40,7 +42,11 @@ def _log_excerpt(ctx):
         lines.extend(_bounded(str(rows[i]), 2000) for i in sorted(indexes))
         if not rows:
             lines.append('未解析到日志记录。')
-        return _bounded('\n'.join(lines), 24_000)
+        stacks = extract_stacks(text, lambda value: redact(redact_sensitive_values(value)))
+        stack_section = '\n\n调用堆栈（HTML 日志）：\n' + stacks if stacks else ''
+        # Reserve the stack budget before trimming ordinary log context.
+        # Standalone stack containers are intentionally not gameplay LogRows.
+        return _bounded('\n'.join(lines), 24_000 - len(stack_section)) + stack_section
     except OSError as exc:
         return '读取日志失败：' + str(exc)
 
