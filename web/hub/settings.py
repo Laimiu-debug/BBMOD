@@ -41,6 +41,8 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+ADSENSE_CLIENT = os.environ.get('BBMOD_ADSENSE_CLIENT', '').strip()
+ADSENSE_GUIDE_SLOT = os.environ.get('BBMOD_ADSENSE_GUIDE_SLOT', '').strip()
 MEDIA_ROOT = DATA_DIR / 'private'
 MOD_DOWNLOAD_ACCEL = os.environ.get('BBMOD_MOD_DOWNLOAD_ACCEL', '0') == '1'
 PUBLIC_DOWNLOAD_BASE = os.environ.get('BBMOD_PUBLIC_DOWNLOAD_BASE', '').rstrip('/')

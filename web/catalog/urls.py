@@ -6,6 +6,7 @@ from . import visitors
 from . import suggestions
 from . import wiki
 from . import community
+from . import guide
 from . import profiles
 from . import saves
 from . import worldmaps
@@ -20,7 +21,9 @@ urlpatterns = [
     path('api/v1/saves/<uuid:save_id>/', saves.public_record, name='save_record'),
     path('api/v1/saves/<uuid:save_id>/files/<str:sha>/', saves.download_file, name='save_download'),
     path('manage/saves/', saves.management, name='save_management'),
-    path('guide/', TemplateView.as_view(template_name='beginner_guide.html', extra_context={'track_visit': True}), name='beginner_guide'),
+    path('guide/', guide.beginner_guide, name='beginner_guide'),
+    path('ads.txt', guide.ads_txt, name='ads_txt'),
+    path('privacy/', TemplateView.as_view(template_name='privacy.html'), name='privacy'),
     path('profiles/', profiles.gallery, name='profiles'),
     path('profiles/<uuid:profile_id>/', profiles.detail, name='profile_detail'),
     path('api/v1/profiles/plan/', profiles.negotiate, name='profile_plan'),

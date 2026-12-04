@@ -1,0 +1,19 @@
+.guide-ad {
+  max-width: 1040px;
+  margin: 40px auto;
+  text-align: center;
+}
+
+.guide-ad-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.guide-ad .adsbygoogle { display: block; }
+.guide-ad:has(.adsbygoogle[data-ad-status="unfilled"]) { display: none; }
+
+@media print {
+  .guide-ad { display: none; }
+}

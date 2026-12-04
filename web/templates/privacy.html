@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}隐私说明 · BBMOD{% endblock %}
+{% block content %}
+<article class="panel">
+  <h1>隐私说明</h1>
+  <h2>本站如何统计访问</h2>
+  <p>BBMOD 使用浏览器 Cookie 识别重复访问并统计页面浏览次数。访客计数器保存随机标识的摘要和访问次数。它不保存 IP 地址或逐页浏览记录。登录和提交表单还会使用会话及安全 Cookie。</p>
+  <h2>新手教程中的广告</h2>
+  <p>教程底部的广告位启用后，Google 及其广告合作方可能读取或写入 Cookie，并接收 IP 地址、浏览器和网页地址等信息。Google 和合作方可能依据你此前访问本站或其他网站的情况投放和衡量广告。</p>
+  <p>你可以在 <a href="https://myadcenter.google.com/">Google 广告中心</a>管理个性化广告，也可以在 <a href="https://optout.aboutads.info/">AdChoices</a> 管理参与该计划的其他广告商。你还可以了解 <a href="https://policies.google.com/technologies/partner-sites?hl=zh-CN">Google 如何使用合作伙伴网站的数据</a>。</p>
+  <p>关于本站数据使用的问题，请通过<a href="{% url 'suggestions' %}">反馈与建议</a>联系站务。</p>
+</article>
+{% endblock %}
