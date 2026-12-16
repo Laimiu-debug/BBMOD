@@ -155,6 +155,38 @@ class SiteVisitor(models.Model):
     page_views = models.PositiveBigIntegerField(default=1)
 
 
+class VisitorSignal(models.Model):
+    """Only the latest local day. Do not keep a browser's interaction history."""
+    visitor = models.OneToOneField(SiteVisitor, on_delete=models.CASCADE, primary_key=True, related_name='signal')
+    day = models.DateField()
+    interacted = models.BooleanField(default=False)
+
+
+class TrafficDay(models.Model):
+    """Daily counters. Browser counts and page reports use different units."""
+    day = models.DateField(primary_key=True)
+    first_report = models.DateTimeField()
+    browsers = models.PositiveBigIntegerField(default=0)
+    engaged = models.PositiveBigIntegerField(default=0)
+    views = models.PositiveBigIntegerField(default=0)
+    crawlers = models.PositiveBigIntegerField(default=0)
+    automated = models.PositiveBigIntegerField(default=0)
+
+    @property
+    def unconfirmed(self):
+        return self.browsers - self.engaged
+
+    @property
+    def reports(self):
+        return self.views + self.crawlers + self.automated
+
+    @property
+    def excluded_percent(self):
+        if self.reports:
+            return round(100 * (self.crawlers + self.automated) / self.reports, 1)
+        return None
+
+
 class Suggestion(models.Model):
     class Kind(models.TextChoices):
         FEATURE = 'feature', '功能建议'

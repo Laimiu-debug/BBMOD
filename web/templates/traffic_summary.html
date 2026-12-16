@@ -1,10 +1,39 @@
 <section class="panel management-traffic" aria-labelledby="traffic-heading">
-  <div class="section-heading"><h2 id="traffic-heading">网站访客</h2><span>今日按站点时区统计</span></div>
+  <div class="section-heading"><h2 id="traffic-heading">网站访客</h2><span>今日 · 北京时间</span></div>
+  {% with current=traffic.current %}
   <dl class="traffic-grid">
+    <div><dt>有互动的浏览器</dt><dd>{{ current.engaged|default:"0" }}</dd><small>按浏览器去重</small></div>
+    <div><dt>未确认的浏览器</dt><dd>{{ current.unconfirmed|default:"0" }}</dd><small>暂未观察到互动</small></div>
+    <div><dt>已识别爬虫</dt><dd>{{ current.crawlers|default:"0" }} <small>次</small></dd><small>已排除的上报</small></div>
+    <div><dt>疑似自动化</dt><dd>{{ current.automated|default:"0" }} <small>次</small></dd><small>已排除的上报</small></div>
+  </dl>
+  {% if current %}
+  <p class="traffic-overview">收到 <b>{{ current.reports }}</b> 次页面上报，计入 <b>{{ current.views }}</b> 次浏览，排除比例 <b>{{ current.excluded_percent }}%</b>。</p>
+  {% else %}<p class="traffic-overview">今天还没有收到页面上报。</p>{% endif %}
+  {% if traffic.simultaneous %}<p class="traffic-clue">有 {{ traffic.simultaneous }} 个新编号与其他新编号在同一秒出现，均只看了一页且未互动。它们仍在未确认组内，可能包含正常访客。</p>{% endif %}
+  {% endwith %}
+  {% if traffic.days %}
+  <details class="management-traffic-note">
+    <summary>近 7 天明细 · 只列有上报的日期</summary>
+    <div class="traffic-scroll" tabindex="0" role="region" aria-label="近七天访问统计">
+      <table>
+        <thead><tr><th scope="col">日期</th><th scope="col">有互动</th><th scope="col">未确认</th><th scope="col">浏览次数</th><th scope="col">爬虫上报</th><th scope="col">疑似自动化</th><th scope="col">排除比例</th></tr></thead>
+        <tbody>{% for row in traffic.days %}<tr><th scope="row">{{ row.day|date:"m/d" }}</th><td data-label="有互动">{{ row.engaged }}</td><td data-label="未确认">{{ row.unconfirmed }}</td><td data-label="浏览次数">{{ row.views }}</td><td data-label="爬虫上报">{{ row.crawlers }}</td><td data-label="疑似自动化">{{ row.automated }}</td><td data-label="排除比例">{{ row.excluded_percent }}%</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+  <details class="management-traffic-note">
+    <summary>统计口径{% if traffic.signals_since %} · 分类始于 {{ traffic.signals_since|date:"Y.m.d H:i" }}{% endif %}</summary>
+    <p class="help">有互动指浏览器在可见页面报告过点击、触摸、按键或滚轮操作。仅阅读的玩家也可能留在未确认组，自动化工具也可能模拟操作。两组都按当天的浏览器编号去重，不能精确代表玩家人数。</p>
+    <p class="help">爬虫按客户端声明识别。自动化标记、无头浏览器、预取和缺少客户端标识等归为疑似自动化。排除比例为两类排除次数之和除以全部页面上报次数，不含互动事件。只统计成功处理的脚本上报，未运行脚本的抓取不会出现在这里。</p>
+    <p class="help">分类首日仅覆盖启用后的时段。早期记录不追溯分类。清除站点数据、换浏览器或换设备会产生新编号。计数器不保存 IP 地址、客户端标识原文、输入内容或逐页浏览记录。</p>
+  </details>
+  <div class="traffic-history">按浏览器编号统计{% if traffic.since %} · 自 {{ traffic.since|date:'Y.m.d' }} 起{% endif %}，含未确认及未分类的历史访问</div>
+  <dl class="traffic-grid traffic-totals">
     <div><dt>今日访客</dt><dd>{{ traffic.today }}</dd></div>
     <div><dt>今日新访客</dt><dd>{{ traffic.new_today }}</dd></div>
     <div><dt>累计访客</dt><dd>{{ traffic.total }}</dd></div>
     <div><dt>累计浏览次数</dt><dd>{{ traffic.page_views }}</dd></div>
   </dl>
-  <details class="management-traffic-note"><summary>统计口径{% if traffic.since %} · 从 {{ traffic.since|date:'Y.m.d' }} 开始记录{% endif %}</summary><p class="help">{% if not traffic.since %}等待第一位访客。{% endif %}同一浏览器重复访问不增加累计访客，但会增加浏览次数。清除站点数据、换浏览器或换设备会算作新访客；关闭 JavaScript 时不计数。统计不保存 IP 地址和浏览轨迹。这些数字是浏览器访客估算值，不是广告展示或收入数据。</p></details>
 </section>
